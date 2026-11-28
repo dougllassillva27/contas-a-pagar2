@@ -2,8 +2,9 @@
 // entrada.js - modal "Entrada" (compras capturadas do celular)
 // ==============================================================================
 // A compra chega pelo app Android (ou pela Pluggy) e para aqui: nada vira
-// lançamento sem o dono. Cada linha resolve com UM toque na pílula do dono,
-// porque 71% das compras do mês são de terceiros.
+// lançamento sem o dono. O dono pode ser escolhido na pílula (que só preenche o
+// campo) ou digitado, porque terceiro novo aparece no meio do mês; quem lança é
+// sempre o botão "Lançar".
 //
 // Sem modal de "Sucesso" e sem reload: a linha sai, o contador cai, o foco vai
 // para a próxima. O aviso genérico de sucesso do ui.js recarrega a página, o que
@@ -66,6 +67,7 @@ function saude(resumo) {
 function pilulasDonos(donos) {
   // "Eu" sempre presente: a maior parte das compras do mês é de terceiros, mas a
   // própria também precisa de um toque só. O servidor normaliza "Eu" para NULL.
+  // A pílula só PREENCHE o campo: quem lança é o botão.
   const lista = ['Eu', ...(donos || [])].slice(0, 5);
   return lista
     .map(
@@ -73,6 +75,14 @@ function pilulasDonos(donos) {
         `<button type="button" class="entrada-pilula" data-dono="${escapeHTML(nome)}">${escapeHTML(nome)}</button>`
     )
     .join('');
+}
+
+function listaDonos(donos) {
+  // Sugere os nomes já usados, mas o campo aceita nome novo (terceiro que apareceu agora).
+  const lista = [...new Set(['Eu', ...(donos || [])])];
+  return `<datalist id="donosEntrada">${lista
+    .map((nome) => `<option value="${escapeHTML(nome)}"></option>`)
+    .join('')}</datalist>`;
 }
 
 function opcoesParcelas() {
@@ -104,6 +114,7 @@ function linha(item, donos) {
         }
         <div class="entrada-acoes">
           ${pilulasDonos(donos)}
+          <input class="entrada-dono-livre" type="text" list="donosEntrada" placeholder="terceiro" aria-label="Quem fez a compra" autocomplete="off">
           <select class="entrada-parcelas" aria-label="Parcelas">${opcoesParcelas()}</select>
           <input class="entrada-compl" type="text" placeholder="(descrição)" aria-label="Descrição entre parênteses">
           <button type="button" class="entrada-lancar">Lançar</button>
@@ -121,7 +132,9 @@ function render(dados) {
   const corpo = document.getElementById('entradaCorpo');
   if (!corpo) return;
   const itens = dados.itens || [];
-  corpo.innerHTML = itens.length ? itens.map((i) => linha(i, dados.donos)).join('') : vazio();
+  corpo.innerHTML = itens.length
+    ? listaDonos(dados.donos) + itens.map((i) => linha(i, dados.donos)).join('')
+    : vazio();
   saude(dados.resumo);
   atualizarBadge((dados.resumo?.pendentes || 0) + (dados.resumo?.semValor || 0));
 }
@@ -193,6 +206,23 @@ function lerValorDigitado(texto) {
 
 async function confirmarLinha(div, corpo) {
   const id = div.dataset.id;
+
+  // Quem lança é o botão: o dono vem do campo, que a pílula apenas preenche.
+  // Sem nome não lança - "nada é lançado sem a sua resposta".
+  const campoDono = div.querySelector('.entrada-dono-livre');
+  const dono = campoDono ? campoDono.value.trim() : '';
+  if (!dono) {
+    campoDono?.classList.add('entrada-invalido');
+    campoDono?.focus();
+    const alvo = document.getElementById('entradaSaude');
+    if (alvo) {
+      alvo.className = 'entrada-saude entrada-saude-alerta';
+      alvo.textContent = 'diga de quem é a compra: toque no nome ou digite no campo terceiro.';
+    }
+    return;
+  }
+  corpo.terceiro = dono;
+
   const semValor = div.querySelector('.entrada-valor-input');
   if (semValor) {
     const valor = lerValorDigitado(semValor.value);
@@ -263,17 +293,31 @@ function ligarEventos() {
     if (!div) return;
 
     if (evento.target.classList.contains('entrada-pilula')) {
-      confirmarLinha(div, { terceiro: evento.target.dataset.dono });
+      const campo = div.querySelector('.entrada-dono-livre');
+      if (campo) {
+        campo.value = evento.target.dataset.dono;
+        campo.classList.remove('entrada-invalido');
+      }
+      div
+        .querySelectorAll('.entrada-pilula')
+        .forEach((p) => p.classList.toggle('ativo', p === evento.target));
       return;
     }
     if (evento.target.classList.contains('entrada-lancar')) {
-      const livre = div.querySelector('.entrada-dono-livre');
-      confirmarLinha(div, { terceiro: livre && livre.value.trim() ? livre.value.trim() : null });
+      confirmarLinha(div, {});
       return;
     }
     if (evento.target.classList.contains('entrada-ignorar')) {
       ignorarLinha(div);
     }
+  });
+
+  // Digitar o nome desfaz a pílula marcada: o campo é a verdade.
+  corpo.addEventListener('input', (evento) => {
+    if (!evento.target.classList.contains('entrada-dono-livre')) return;
+    const div = evento.target.closest('.entrada-linha');
+    evento.target.classList.remove('entrada-invalido');
+    div?.querySelectorAll('.entrada-pilula').forEach((p) => p.classList.remove('ativo'));
   });
 
   // Enter no campo de descrição lança a compra (uma mão no volante, outra no celular)

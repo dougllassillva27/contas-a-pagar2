@@ -2464,6 +2464,7 @@ a:focus {
 .entrada-lancar,
 .entrada-ignorar,
 .entrada-compl,
+.entrada-dono-livre,
 .entrada-parcelas,
 .entrada-valor-input {
   min-height: 40px;
@@ -2490,6 +2491,21 @@ a:focus {
 }
 .entrada-pilula:hover {
   background: rgba(96, 165, 250, 0.2);
+}
+.entrada-pilula.ativo {
+  background: rgba(96, 165, 250, 0.32);
+  border-color: rgba(96, 165, 250, 0.85);
+  color: #dbeafe;
+}
+
+/* Campo do terceiro: aceita nome novo, com a lista dos já usados como sugestão */
+.entrada-dono-livre {
+  width: 132px;
+  padding: 0 10px;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  background: rgba(96, 165, 250, 0.06);
+  color: var(--text-primary);
+  font-size: 0.9rem;
 }
 
 .entrada-compl {
@@ -2557,6 +2573,10 @@ a:focus {
     justify-content: flex-start;
   }
   .entrada-compl {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .entrada-dono-livre {
     flex: 1 1 100%;
     width: 100%;
   }
