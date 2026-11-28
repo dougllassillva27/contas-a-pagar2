@@ -268,6 +268,30 @@ async function ignorarLinha(div) {
   }
 }
 
+// O "×" é vizinho do "Lançar": sem confirmação, um toque errado tira a compra da
+// fila. Usa o mesmo modal de confirmação do resto do app.
+function pedirIgnorar(div) {
+  const executar = () => {
+    if (typeof window.fecharConfirmacaoAcao === 'function') window.fecharConfirmacaoAcao();
+    ignorarLinha(div);
+  };
+  const abrir = window.abrirConfirmacaoAcao;
+  if (typeof abrir !== 'function') {
+    executar();
+    return;
+  }
+  const nome = div.querySelector('.entrada-desc')?.textContent?.trim() || 'esta compra';
+  const valor = div.querySelector('.entrada-valor')?.textContent?.trim() || '';
+  abrir({
+    titulo: 'Ignorar compra',
+    texto: `${nome}${valor ? ` · ${valor}` : ''} sai da fila e não vira lançamento.`,
+    icone: 'warning',
+    cor: 'var(--red)',
+    rotulo: 'Sim, ignorar',
+    aoConfirmar: executar,
+  });
+}
+
 // Corrige contador e saúde sem recarregar a lista inteira.
 function renumerar() {
   const restantes = document.querySelectorAll('#entradaCorpo .entrada-linha').length;
@@ -302,7 +326,7 @@ function ligarEventos() {
       return;
     }
     if (evento.target.classList.contains('entrada-ignorar')) {
-      ignorarLinha(div);
+      pedirIgnorar(div);
     }
   });
 

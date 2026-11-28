@@ -691,6 +691,20 @@ function abrirConfirmacaoAcao(acao) {
   const icon = document.getElementById('iconConfirmacao');
   const btn = document.getElementById('btnConfirmarAcao');
 
+  // Forma genérica: { titulo, texto, icone, cor, rotulo, aoConfirmar }
+  if (acao && typeof acao === 'object') {
+    titulo.innerText = acao.titulo || 'Confirmar';
+    texto.innerText = acao.texto || '';
+    icon.innerText = acao.icone || 'help_outline';
+    icon.style.color = acao.cor || 'var(--blue)';
+    btn.style.backgroundColor = acao.cor || 'var(--blue)';
+    btn.innerText = acao.rotulo || 'Sim, Confirmar';
+    acaoConfirmadaCallback = typeof acao.aoConfirmar === 'function' ? acao.aoConfirmar : null;
+    modal.classList.add('active');
+    return;
+  }
+
+  btn.innerText = 'Sim, Confirmar';
   if (acao === 'COPIAR') {
     titulo.innerText = 'Copiar Contas';
     texto.innerText = 'Deseja copiar as contas fixas, parcelas e rendas do mês anterior para o mês atual?';
