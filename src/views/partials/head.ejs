@@ -34,14 +34,12 @@
       if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
         const token = document.querySelector('meta[name="csrf-token"]')?.content;
         if (token) {
-          options.headers = options.headers || {};
-          if (options.headers instanceof Headers) {
-            if (!options.headers.has('X-CSRF-Token')) {
-              options.headers.set('X-CSRF-Token', token);
-            }
-          } else {
-            options.headers['X-CSRF-Token'] = options.headers['X-CSRF-Token'] || token;
-          }
+          // Headers de verdade: comparar/setar em objeto comum é case-sensitive, e
+          // um módulo que passe 'x-csrf-token' em minúsculas acaba com os dois
+          // headers no request (o servidor recebe "token, token" e rejeita).
+          const headers = new Headers(options.headers || {});
+          if (!headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', token);
+          options.headers = headers;
         }
       }
       return originalFetch.call(this, url, options);

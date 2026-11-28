@@ -38,14 +38,11 @@
           if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
             const token = document.querySelector('meta[name="csrf-token"]')?.content;
             if (token) {
-              options.headers = options.headers || {};
-              if (options.headers instanceof Headers) {
-                if (!options.headers.has('X-CSRF-Token')) {
-                  options.headers.set('X-CSRF-Token', token);
-                }
-              } else {
-                options.headers['X-CSRF-Token'] = options.headers['X-CSRF-Token'] || token;
-              }
+              // Headers de verdade: em objeto comum o nome é case-sensitive e o
+              // header acaba duplicado ("token, token"), que o servidor rejeita.
+              const headers = new Headers(options.headers || {});
+              if (!headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', token);
+              options.headers = headers;
             }
           }
           return originalFetch.call(this, url, options);

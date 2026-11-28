@@ -34,6 +34,19 @@ describe('csrfProtect', () => {
     agent = request.agent(setupApp());
   });
 
+  // O fetch global injeta X-CSRF-Token; módulos que já mandam o header em
+  // minúsculas faziam o browser enviar duas vezes e o Node juntar como
+  // "token, token", que nunca batia com a sessão. Vale o primeiro valor.
+  test('header duplicado ("a, b") é aceito quando o primeiro é o token', async () => {
+    const { body } = await agent.get('/csrf-token');
+    const res = await agent
+      .post('/api/lancamentos')
+      .set('x-csrf-token', `${body.token}, ${body.token}`)
+      .send({});
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+  });
+
   test('isenta POST /api/v1/integracao/* do token CSRF', async () => {
     const res = await agent.post('/api/v1/integracao/copiar-mensal').send({});
 

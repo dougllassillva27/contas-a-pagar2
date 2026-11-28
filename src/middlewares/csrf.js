@@ -38,7 +38,10 @@ function csrfProtect(req, res, next) {
 
   // Em requests de mutação (POST/PUT/DELETE/PATCH), valida o token
   if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method)) {
-    const submittedToken = req.body?._csrf || req.headers['x-csrf-token'];
+    // Header repetido chega como "a, b" (Node junta duplicados): vale o primeiro.
+    const bruto = req.body?._csrf || req.headers['x-csrf-token'];
+    const submittedToken =
+      typeof bruto === 'string' && bruto.includes(', ') ? bruto.split(', ')[0] : bruto;
 
     if (!submittedToken || submittedToken !== req.session.csrfToken) {
       console.log(`[CSRF] ❌ Token inválido - IP: ${req.ip}, Method: ${req.method}, Path: ${req.originalUrl}`);
