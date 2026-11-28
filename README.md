@@ -173,9 +173,10 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 - **Fila, não lançamento**: a compra entra em `compras_capturadas` como fato bruto. Nada vira lançamento sem a confirmação do dono, porque a maior parte das compras do mês é de terceiros
 - **Pergunta na bandeja**: o app publica a própria notificação com os botões do dono mais usado (Eu, Mãe, Casa, ...) e um campo de resposta. `Mãe mercado` grava dono e descrição entre parênteses; `Davi 3x` grava parcelamento
 - **Data da compra**: o lançamento nasce com a data da compra, nunca com a data do toque. Mês fechado bloqueia com erro explícito em vez de gravar escondido
-- **Deduplicação em três frentes**: chave de origem do aparelho, valor + minuto + estabelecimento (o banco republica o mesmo aviso) e vínculo com lançamento já digitado no mesmo dia
+- **Deduplicação em três frentes**: chave de origem do aparelho, valor + minuto + estabelecimento (o banco republica o mesmo aviso) e vínculo com lançamento já existente (por horário quando veio de captura, por dia + valor só quando é lançamento manual). Compra repetível no mesmo dia (pedágio, café) continua sendo compra diferente
 - **Token por aparelho**: a tabela `dispositivos` guarda só o hash, revogável por `node src/scripts/criarDispositivo.js --revogar <id>`. O `API_TOKEN` global nunca vai para o APK
-- **Tela Pendentes**: o que não foi classificado no celular aparece no app web (atalho `Alt + E`), com pílulas de dono, campo de terceiro digitável, seletor de parcelas e faixa de "captura parada há N dias"
+- **Ignorar é reversível**: o `×` pede confirmação (modal do app) e o cabeçalho da tela mostra `ignoradas (N)`, com **Recuperar** em cada linha. `POST /api/compras-capturadas/:id/restaurar` devolve para a fila; só compra `ignorada` volta
+- **Tela Pendentes**: o que não foi classificado no celular aparece no app web (atalho `Alt + E`), com pílulas de dono que **preenchem** o campo `Terceiro` (digitável, para nome novo), seletor de parcelas e faixa de "captura parada há N dias". Quem lança é o botão **Lançar**
 - **Fecha nos dois sentidos**: compra lançada pelo WhatsApp, bot, widget ou digitação também dá baixa na fila, e o que foi classificado na Pendentes não duplica na conciliação
 
 ---
@@ -681,7 +682,7 @@ Acesse: `http://localhost:3000`
 
 ## 🧪 Testes Automatizados (Jest & Supertest)
 
-A aplicação possui uma suíte de testes robusta contendo **402 testes automatizados** com execução ultrarrápida (~11s totais). Estado atual: 400 passando, 1 skipped e 1 falha pré-existente conhecida no motor de conciliação (`recorrência precisa de âncora`).
+A aplicação possui uma suíte de testes robusta contendo **409 testes automatizados** com execução ultrarrápida (~11s totais). Estado atual: 407 passando, 1 skipped e 1 falha pré-existente conhecida no motor de conciliação (`recorrência precisa de âncora`).
 
 - **Captura por notificação**: parser do texto do banco testado com as notificações reais (valor, cartão, data, hora, estabelecimento), interpretação da resposta digitada (`Mãe mercado`, `Davi 3x`) e rotas M2M cobrindo reenvio, pacote fora da lista, duplicata, mês fechado e compra sem valor.
 
