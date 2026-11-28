@@ -6,12 +6,34 @@
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
 const { loginLimiter, portalTerceiroLimiter } = require('../middlewares/rateLimiter');
 const { registerFailure } = require('../middlewares/loginBan');
 const { LIMITES } = require('../constants');
 const db = require('../config/db');
 
 module.exports = function (repo) {
+  // ============================================================================
+  // GET /api/csrf — token CSRF da sessão corrente
+  // Existe para o front recuperar de página velha: o token do <meta> pode ter
+  // vindo de uma sessão que já foi trocada (aba aberta desde ontem, deploy no
+  // meio). Aqui o token é sempre o que a sessão do cookie tem agora.
+  // É GET, então o csrfProtect não valida nada; o valor só serve para quem já
+  // tem o cookie de sessão.
+  // ============================================================================
+  router.get('/api/csrf', (req, res) => {
+    if (!req.session) {
+      return res.status(440).json({ success: false, error: 'sessao_ausente' });
+    }
+    // Normalmente o csrfProtect já criou; gerar aqui deixa o endpoint correto
+    // mesmo se for montado antes dele (ou em teste).
+    if (!req.session.csrfToken) {
+      req.session.csrfToken = crypto.randomBytes(32).toString('hex');
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.json({ success: true, token: req.session.csrfToken });
+  });
+
   // ============================================================================
   // GET /login — Renderiza página de login
   // ============================================================================

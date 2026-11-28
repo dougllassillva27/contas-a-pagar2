@@ -71,6 +71,26 @@ describe('Rotas Públicas (publicRoutes)', () => {
     expect(app.response.render).toHaveBeenCalledWith('login', expect.any(Object));
   });
 
+  test('GET /api/csrf - devolve o token da sessão corrente', async () => {
+    const agente = request.agent(app);
+    // Primeira chamada cria a sessão; o token vem no corpo e o cookie fica no agente
+    const primeira = await agente.get('/api/csrf');
+    expect(primeira.status).toBe(200);
+    expect(typeof primeira.body.token).toBe('string');
+
+    const segunda = await agente.get('/api/csrf');
+    expect(segunda.body.token).toBe(primeira.body.token);
+    expect(segunda.headers['cache-control']).toBe('no-store');
+  });
+
+  test('GET /api/csrf - sem sessão devolve 440', async () => {
+    const appSemSessao = express();
+    appSemSessao.use('/', publicRoutes(repo));
+    const res = await request(appSemSessao).get('/api/csrf');
+    expect(res.status).toBe(440);
+    expect(res.body.error).toBe('sessao_ausente');
+  });
+
   test('GET /signup - cadastro removido (404)', async () => {
     const res = await request(app).get('/signup');
     expect(res.status).toBe(404);

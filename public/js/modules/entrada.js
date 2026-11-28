@@ -148,7 +148,23 @@ async function carregar() {
   }
 }
 
-async function postar(id, acao, corpo) {
+// Página aberta desde ontem (ou deploy no meio) pode ter um token de uma sessão
+// que já não existe. Em vez de exigir recarregar, busca o token da sessão atual
+// e tenta de novo uma vez.
+async function renovarCsrf() {
+  try {
+    const resposta = await fetch('/api/csrf', { headers: { accept: 'application/json' } });
+    if (!resposta.ok) return '';
+    const dados = await resposta.json();
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta && dados.token) meta.content = dados.token;
+    return dados.token || '';
+  } catch (erro) {
+    return '';
+  }
+}
+
+async function postar(id, acao, corpo, tentativa = 1) {
   const resposta = await fetch(`/api/compras-capturadas/${id}/${acao}`, {
     method: 'POST',
     headers: {
@@ -159,6 +175,12 @@ async function postar(id, acao, corpo) {
     body: JSON.stringify(corpo || {}),
   });
   const dados = await resposta.json().catch(() => ({}));
+
+  if (resposta.status === 403 && tentativa === 1 && /csrf/i.test(dados.error || '')) {
+    const token = await renovarCsrf();
+    if (token) return postar(id, acao, corpo, 2);
+  }
+
   if (!resposta.ok || !dados.success) throw new Error(dados.mensagem || dados.error || 'falha ao confirmar');
   return dados;
 }
