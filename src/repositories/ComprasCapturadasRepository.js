@@ -192,21 +192,42 @@ async function buscarEquivalenteParaVinculo(usuarioId, { valor, ocorridaEm, esta
   const iso = dia.toISOString().slice(0, 10);
 
   const resultado = await db.query(
-    `SELECT l.*, c.id AS captura_id
+    `SELECT l.*, c.id AS captura_id, c.ocorrida_em AS captura_ocorrida_em
        FROM Lancamentos l
        LEFT JOIN compras_capturadas c ON c.lancamento_id = l.Id
       WHERE l.UsuarioId = $1
         AND l.DataVencimento = $2::date
         AND ABS(l.Valor - $3) <= 0.01
       ORDER BY l.Id
-      LIMIT 5`,
+      LIMIT 20`,
     [usuarioId, iso, valor]
   );
 
-  const alvo = normalizarTexto(estabelecimento);
-  if (!alvo) return resultado.rows[0] || null;
+  // Pedágio, café, estacionamento: mesma loja e mesmo valor repetem no dia, e são
+  // compras DIFERENTES. Só é a mesma compra quando o lançamento nasceu de uma
+  // captura do mesmo horário (a notificação republicada traz o minuto igual).
+  // Comparação em componentes locais: `ocorrida_em` é timestamp sem fuso e o Date
+  // do parser também é local, então converter via getters mantém os dois no mesmo
+  // referencial (independe do TZ do processo).
+  const minutosLocais = (valor) => {
+    const t = new Date(valor);
+    if (Number.isNaN(t.getTime())) return null;
+    return Date.UTC(t.getFullYear(), t.getMonth(), t.getDate(), t.getHours(), t.getMinutes()) / 60000;
+  };
+  const alvoMin = minutosLocais(ocorridaEm);
+  const mesmaCompra = (linha) => {
+    if (!linha.captura_ocorrida_em) return true; // lançamento manual: vale vincular
+    const outraMin = minutosLocais(linha.captura_ocorrida_em);
+    if (outraMin == null || alvoMin == null) return false;
+    return Math.abs(outraMin - alvoMin) <= 3;
+  };
 
-  const compativel = resultado.rows.find((l) => {
+  const candidatos = resultado.rows.filter(mesmaCompra);
+  if (!candidatos.length) return null;
+  if (!normalizarTexto(estabelecimento)) return candidatos[0];
+
+  const alvo = normalizarTexto(estabelecimento);
+  const compativel = candidatos.find((l) => {
     const desc = normalizarTexto(l.descricao);
     // "26/11 PICPAY.DOUGLAS (pasta Dr. Peanut)" contém "picpay douglas"
     return desc.includes(alvo) || alvo.includes(desc.replace(/^\d{2} \d{2} /, ''));
