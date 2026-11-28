@@ -26,6 +26,17 @@ function mesAno() {
 const pill = (texto, cor = 'azul') =>
   texto ? `<span class="conciliacao-pill conciliacao-pill-${cor}">${escapeHTML(texto)}</span>` : '';
 
+// dd/MM/yyyy (formato que a API manda) -> yyyyMMdd, para ordenar por data
+function chaveData(valor) {
+  const m = String(valor || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return m ? Number(`${m[3]}${m[2]}${m[1]}`) : 0;
+}
+
+// Mais recente primeiro; item sem data vai para o fim.
+function porData(lista, campo) {
+  return (lista || []).slice().sort((a, b) => chaveData(b[campo]) - chaveData(a[campo]));
+}
+
 // Uma linha do diff: descrição + selos à esquerda, valor à direita.
 // `sub` renderiza uma segunda linha (usada no rateio).
 function linha({ descricao, selos = [], valor, valorCor = '', sub = '', destaque = false }) {
@@ -169,7 +180,8 @@ function render(dados) {
     </section>`;
 
   // ---------- Coluna 2: o que o banco cobrou e o app não tem ---------------
-  const linhasFaltando = (dados.faltando || [])
+  const itensForaDoSistema = [...(dados.faltando || []), ...(dados.divergentes || [])];
+  const linhasFaltando = porData(dados.faltando, 'data')
     .map((x) =>
       linha({
         descricao: x.descricao,
@@ -180,7 +192,7 @@ function render(dados) {
     )
     .join('');
 
-  const linhasDivergentes = (dados.divergentes || [])
+  const linhasDivergentes = porData(dados.divergentes, 'data')
     .map((x) =>
       linha({
         descricao: x.descricao,
@@ -192,7 +204,7 @@ function render(dados) {
     )
     .join('');
 
-  const linhasSobrando = (dados.sobrando || [])
+  const linhasSobrando = porData(dados.sobrando, 'venc')
     .map((x) =>
       linha({
         descricao: x.descricao,
@@ -203,19 +215,26 @@ function render(dados) {
     )
     .join('');
 
+  const totalSobrando = (dados.sobrando || []).reduce((s, x) => s + Number(x.valor || 0), 0);
   const corpoForaDoApp = [
+    itensForaDoSistema.length ? '' : '<p class="conciliacao-vazio">Tudo o que o banco cobrou está lançado ✓</p>',
     linhasFaltando,
     linhasDivergentes
       ? `<div class="conciliacao-sub-cab">🔀 valor diferente <span class="conciliacao-contador">${dados.divergentes.length}</span></div>${linhasDivergentes}`
       : '',
     linhasSobrando
-      ? `<div class="conciliacao-sub-cab">🟨 sem cobrança <span class="conciliacao-contador">${dados.sobrando.length}</span></div>${linhasSobrando}`
+      ? `<div class="conciliacao-sub-cab">🟨 sem cobrança <span class="conciliacao-contador">${dados.sobrando.length}</span><span class="conciliacao-total">${brl(
+          totalSobrando
+        )}</span></div>${linhasSobrando}`
       : '',
   ].join('');
 
   const colForaDoApp = coluna({
     titulo: '🟥 Fora do sistema',
-    itens: [...(dados.faltando || []), ...(dados.divergentes || []), ...(dados.sobrando || [])],
+    // Só o que o banco cobrou e o app não tem. A seção "sem cobrança" é o
+    // inverso (app sem banco) e tem contador e total próprios; somar as duas no
+    // cabeçalho fazia a coluna mostrar 10 itens e R$ 504 quando não faltava nada.
+    itens: itensForaDoSistema,
     cor: 'var(--red)',
     vazio: 'Tudo o que o banco cobrou está lançado ✓',
     corpo: corpoForaDoApp,
@@ -227,7 +246,7 @@ function render(dados) {
     itens: dados.previstos,
     cor: 'var(--text-secondary)',
     vazio: 'Nada pendente neste ciclo',
-    corpo: (dados.previstos || [])
+    corpo: porData(dados.previstos, 'venc')
       .map((x) => {
         const rotulo =
           x.situacao === 'previsto_no_ciclo'

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Contas · Captura</string>
+    <string name="servico_nome">Captura de compras do banco</string>
+    <string name="marca">Contas</string>
+    <string name="marca_sub">Captura de compras</string>
+    <string name="subtitulo">Lê só as notificações do banco e pergunta de quem é cada compra. Nada é lançado sem a sua resposta.</string>
+    <string name="rotulo_servidor">Endereço do servidor</string>
+    <string name="dica_servidor">https://contas.dougllassillva.com.br</string>
+    <string name="rotulo_token">Token deste aparelho</string>
+    <string name="dica_token">gerado com criarDispositivo.js</string>
+    <string name="rotulo_pacotes">Pacotes lidos</string>
+    <string name="dica_pacotes">separados por vírgula</string>
+    <string name="salvar">Salvar</string>
+    <string name="testar">Testar conexão</string>
+    <string name="acesso">Abrir acesso a notificações</string>
+    <string name="perguntar_pendentes">Perguntar as pendentes</string>
+    <string name="situacao">Situação</string>
+    <string name="pill_ligado">ligado</string>
+    <string name="pill_desligado">desligado</string>
+    <string name="rodape">Se parar de capturar, confira o acesso a notificações e a otimização de bateria. O que não for classificado aqui fica na tela Entrada do app web.</string>
+</resources>

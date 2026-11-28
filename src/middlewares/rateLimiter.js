@@ -3,6 +3,7 @@
 // ==============================================================================
 
 const rateLimit = require('express-rate-limit');
+const crypto = require('crypto');
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // Janela de 15 minutos
@@ -44,4 +45,21 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-module.exports = { loginLimiter, signupLimiter, portalTerceiroLimiter, integracaoLimiter, apiLimiter };
+// Endpoint de captura por notificação (app Android).
+// Chave é o APARELHO, não o IP: o site está atrás de Cloudflare com trust proxy,
+// então req.ip seria o IP da borda e todos os aparelhos dividiriam um balde só.
+// max alto porque um flush de fila offline depois do Doze chega em rajada.
+const notificacaoLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  keyGenerator: (req) => {
+    const token = String(req.headers['x-device-token'] || '').trim();
+    if (token) return `dev:${crypto.createHash('sha256').update(token).digest('hex').slice(0, 24)}`;
+    return `ip:${req.ip || 'sem-ip'}`;
+  },
+  message: { success: false, error: 'Limite de capturas excedido para este aparelho.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+module.exports = { loginLimiter, signupLimiter, portalTerceiroLimiter, integracaoLimiter, apiLimiter, notificacaoLimiter };

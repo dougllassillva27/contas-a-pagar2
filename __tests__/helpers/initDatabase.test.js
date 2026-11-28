@@ -20,12 +20,12 @@ describe('initDatabase.js', () => {
     jest.restoreAllMocks();
   });
 
-  test('deve rodar todos os scripts de criação (41 queries)', async () => {
+  test('deve rodar todos os scripts de criação (45 queries)', async () => {
     db.query.mockResolvedValue();
     await initDatabase();
 
     // Conta exata de queries no initDatabase.js (incluindo índices e flags)
-    expect(db.query).toHaveBeenCalledTimes(42);
+    expect(db.query).toHaveBeenCalledTimes(46);
     expect(console.log).toHaveBeenCalledWith('✅ Database inicializado com sucesso.');
   });
 

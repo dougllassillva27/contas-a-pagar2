@@ -1,0 +1,245 @@
+// ==============================================================================
+// comprasCapturadasService — captura, confirmação e vínculo de compras
+// ==============================================================================
+// Regras que valem para os dois canais (app Android e tela do app web):
+//   1. Captura nunca vira lançamento sozinha.
+//   2. Confirmar é uma transição atômica de status (duplo toque não duplica).
+//   3. Data do lançamento é a data da COMPRA, nunca a do toque.
+//   4. Mês fechado bloqueia com erro explícito.
+//   5. Se já existe lançamento igual no mesmo dia, vincula em vez de criar.
+// ==============================================================================
+
+const crypto = require('crypto');
+const capturas = require('../repositories/ComprasCapturadasRepository');
+const lancamentos = require('../repositories/LancamentoRepository');
+const notificacao = require('./notificacaoService');
+const { TIPO, STATUS } = require('../constants');
+
+class ErroCaptura extends Error {
+  constructor(mensagem, codigo, http = 400) {
+    super(mensagem);
+    this.codigo = codigo;
+    this.http = http;
+  }
+}
+
+/** Pacotes cujas notificações são aceitas. Validado no servidor, nunca no aparelho. */
+function pacotesPermitidos() {
+  const bruto = process.env.NOTIFICACAO_PACKAGES || 'com.santander.app,br.com.santander.way';
+  return bruto.split(',').map((p) => p.trim()).filter(Boolean);
+}
+
+/**
+ * Captura vinda do aparelho. Responde sempre "aceito" quando o pacote é permitido:
+ * erro de leitura é um estado da linha (sem_valor), não um erro HTTP, senão o
+ * aparelho descarta a compra e ela some.
+ */
+async function registrar(usuarioId, corpo = {}) {
+  const fonte = String(corpo.fonte || '').trim();
+  if (!fonte) throw new ErroCaptura('campo "fonte" é obrigatório', 'fonte_obrigatoria');
+
+  if (!pacotesPermitidos().includes(fonte)) {
+    return { aceito: false, motivo: 'fonte_nao_permitida' };
+  }
+
+  const titulo = String(corpo.titulo || '').slice(0, 200);
+  const texto = String(corpo.texto || '').slice(0, 2000);
+  if (!titulo && !texto) throw new ErroCaptura('notificação vazia', 'notificacao_vazia');
+
+  if (!notificacao.ehNotificacaoDeCompra(titulo, texto)) {
+    return { aceito: false, motivo: 'nao_e_compra' };
+  }
+
+  const recebidoEm = corpo.recebido_em || corpo.recebidoEm || new Date().toISOString();
+  const lido = notificacao.parseNotificacao({ titulo, texto, recebidoEm });
+
+  // O banco re-publica o aviso com chave diferente; a chave de origem não pega.
+  // Sem esta checagem a fila mostra a mesma compra duas vezes.
+  const repetida = await capturas.buscarDuplicadaRecente(usuarioId, {
+    valor: lido.valor,
+    ocorridaEm: lido.ocorridaEm,
+    estabelecimento: lido.estabelecimento,
+  });
+  if (repetida) {
+    return {
+      aceito: true,
+      criado: false,
+      duplicada: true,
+      id: null,
+      valor: lido.valor,
+      estabelecimento: lido.estabelecimento,
+    };
+  }
+
+  // Chave de idempotência. Ideal: id da notificação no aparelho. Sem ele, cai para
+  // um hash do conteúdo (declaradamente frágil, marcado com prefixo "auto:").
+  const origemIdBruto = corpo.origem_id || corpo.origemId;
+  const origemId = origemIdBruto
+    ? String(origemIdBruto).slice(0, 160)
+    : `auto:${crypto.createHash('sha256').update(`${fonte}|${titulo}|${texto}|${recebidoEm}`).digest('hex').slice(0, 40)}`;
+
+  const { criado, linha } = await capturas.criar(usuarioId, {
+    origem: 'notificacao',
+    fonte,
+    origemId,
+    titulo,
+    textoBruto: texto,
+    valor: lido.valor,
+    estabelecimento: lido.estabelecimento,
+    cartaoFinal: lido.cartaoFinal,
+    ocorridaEm: lido.ocorridaEm,
+    erroParse: lido.erro,
+  });
+
+  return {
+    aceito: true,
+    criado,
+    id: linha?.id || null,
+    status: linha?.status || null,
+    sem_id: !origemIdBruto,
+    valor: lido.valor,
+    estabelecimento: lido.estabelecimento,
+    ocorrida_em: lido.ocorridaEm ? lido.ocorridaEm.toISOString() : null,
+    cartao_final: lido.cartaoFinal,
+    // Donos vão junto para a notificação do celular usar os nomes reais nos botões.
+    donos: (await capturas.listarTerceirosPorUso(usuarioId)).slice(0, 4),
+  };
+}
+
+/** Nomes de dono aceitos no texto livre da notificação. */
+async function nomesDeDono(usuarioId) {
+  const lista = await capturas.listarTerceiros(usuarioId);
+  return lista.filter((n) => n && n.toLowerCase() !== 'dodo');
+}
+
+/**
+ * Confirma a captura e devolve o lançamento. `dados` aceita:
+ *   { resposta: "Mãe mercado 3x" }  (texto do campo de resposta)
+ *   { terceiro, complemento, parcelas } ou { descricao, valor, terceiro }
+ */
+async function confirmar(usuarioId, id, dados = {}) {
+  const captura = await capturas.marcarConfirmando(usuarioId, id);
+  if (!captura) {
+    throw new ErroCaptura('compra já confirmada ou ignorada', 'ja_confirmada', 409);
+  }
+
+  const statusAnterior = captura.status_anterior || 'pendente';
+
+  try {
+    let resposta = null;
+    if (dados.resposta != null) {
+      resposta = notificacao.interpretarResposta(dados.resposta, await nomesDeDono(usuarioId));
+    }
+
+    const valor = Number(dados.valor != null ? dados.valor : captura.valor);
+    if (!Number.isFinite(valor) || valor <= 0) {
+      throw new ErroCaptura('informe o valor da compra', 'valor_obrigatorio');
+    }
+
+    const dataCompra = captura.ocorrida_em ? new Date(captura.ocorrida_em) : new Date();
+    if (Number.isNaN(dataCompra.getTime())) {
+      throw new ErroCaptura('data da compra inválida', 'data_invalida');
+    }
+
+    if (await capturas.mesFechado(usuarioId, dataCompra)) {
+      throw new ErroCaptura(
+        `mês ${String(dataCompra.getMonth() + 1).padStart(2, '0')}/${dataCompra.getFullYear()} está fechado. Reabra no menu lateral para lançar.`,
+        'mes_fechado',
+        409
+      );
+    }
+
+    const descricao =
+      String(dados.descricao || '').trim() ||
+      notificacao.montarDescricao({
+        ocorridaEm: dataCompra,
+        estabelecimento: captura.estabelecimento,
+        complemento: dados.complemento || resposta?.complemento,
+      });
+
+    const terceiro = dados.terceiro !== undefined ? dados.terceiro : resposta?.dono || null;
+    const parcelasBrutas = dados.parcelas != null ? Number(dados.parcelas) : resposta?.parcelas;
+    const parcelas = Number.isFinite(parcelasBrutas) && parcelasBrutas > 1 ? Math.min(parcelasBrutas, 48) : null;
+
+    // Compra que já existe no app: vincula em vez de duplicar.
+    // Se o lançamento equivalente já nasceu de OUTRA captura, esta notificação é
+    // duplicata da mesma compra (chegou duas vezes com id diferente).
+    if (!parcelas) {
+      const equivalente = await capturas.buscarEquivalenteParaVinculo(usuarioId, {
+        valor,
+        ocorridaEm: dataCompra,
+        estabelecimento: captura.estabelecimento,
+      });
+      if (equivalente) {
+        if (equivalente.captura_id) {
+          await capturas.marcarDuplicada(id);
+          return {
+            vinculado: true,
+            duplicada: true,
+            lancamentoId: equivalente.id,
+            descricao: equivalente.descricao,
+            valor,
+          };
+        }
+        await capturas.marcarConfirmada(id, equivalente.id);
+        return {
+          vinculado: true,
+          lancamentoId: equivalente.id,
+          descricao: equivalente.descricao,
+          valor,
+        };
+      }
+    }
+
+    const lancamentoId = await lancamentos.addLancamentoComId(usuarioId, {
+      descricao,
+      valor,
+      tipo: TIPO.CARTAO,
+      categoria: null,
+      status: STATUS.PENDENTE,
+      parcelaAtual: parcelas ? 1 : null,
+      totalParcelas: parcelas,
+      nomeTerceiro: terceiro,
+      dataBase: dataCompra,
+    });
+
+    await capturas.marcarConfirmada(id, lancamentoId);
+    return { vinculado: false, lancamentoId, descricao, valor, parcelas };
+  } catch (err) {
+    // Nunca deixa a compra presa em "confirmando": volta para o estado anterior.
+    await capturas.reverterParaPendente(id, statusAnterior);
+    throw err;
+  }
+}
+
+async function ignorar(usuarioId, id) {
+  const linha = await capturas.marcarIgnorada(usuarioId, id);
+  if (!linha) throw new ErroCaptura('compra já confirmada ou ignorada', 'ja_confirmada', 409);
+  return { id: linha.id, status: linha.status };
+}
+
+/**
+ * Chamado sempre que um lançamento nasce por fora da tela Entrada (WhatsApp, bot,
+ * widget desktop, digitação). Fecha a captura correspondente para a compra não
+ * aparecer duas vezes no app.
+ */
+async function vincularPorLancamento(usuarioId, { valor, data, lancamentoId }) {
+  try {
+    const fechadas = await capturas.marcarAtendidaPorLancamento(usuarioId, { valor, data, lancamentoId });
+    return fechadas;
+  } catch (err) {
+    // Nunca derruba o lançamento por causa da fila: a compra já foi gravada.
+    console.error('⚠️ [CAPTURAS] falha ao fechar captura do lançamento:', err.message);
+    return 0;
+  }
+}
+
+module.exports = {
+  ErroCaptura,
+  pacotesPermitidos,
+  registrar,
+  confirmar,
+  ignorar,
+  vincularPorLancamento,
+  nomesDeDono,
+};

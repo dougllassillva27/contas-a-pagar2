@@ -1,0 +1,147 @@
+package br.com.dodo.contas.captura
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import androidx.core.app.RemoteInput
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+
+/**
+ * A notificação de pergunta é do NOSSO app: a do banco não pode ser alterada.
+ * Três ações é o limite prático da bandeja, então:
+ *   [dono 1] [dono 2] [✎]
+ * No ✎ o dono digita "Mãe mercado" ou "Davi 3x" e o servidor interpreta.
+ */
+object Pergunta {
+    const val CANAL = "perguntas"
+    const val EXTRA_ID = "captura_id"
+    const val EXTRA_DONO = "dono"
+    const val EXTRA_VALOR = "valor"
+    const val KEY_REPLY = "resposta_livre"
+    const val ACAO = "br.com.dodo.contas.captura.CONFIRMAR"
+
+    private const val CANAL_FALHA = "falhas"
+    private const val TAG = "pergunta"
+
+    fun criarCanais(c: Context) {
+        val gerente = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        gerente.createNotificationChannel(
+            NotificationChannel(CANAL, "Compras para classificar", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Pergunta de quem é cada compra capturada"
+            }
+        )
+        gerente.createNotificationChannel(
+            NotificationChannel(CANAL_FALHA, "Falhas de captura", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+    }
+
+    private fun brl(valor: Double?): String =
+        if (valor == null) "valor não lido"
+        else "R$ " + String.format("%,.2f", valor).replace(",", "X").replace(".", ",").replace("X", ".")
+
+    private fun pendenteConfirmar(c: Context, id: Int, dono: String?, requestCode: Int, mutavel: Boolean = false): PendingIntent {
+        val intent = Intent(c, Acoes::class.java).apply {
+            action = ACAO
+            putExtra(EXTRA_ID, id)
+            if (dono != null) putExtra(EXTRA_DONO, dono)
+        }
+        // RemoteInput exige PendingIntent MUTÁVEL (o sistema escreve a resposta nele).
+        // Com IMMUTABLE o notify() lança e a pergunta nunca aparece.
+        val flag = if (mutavel) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getBroadcast(c, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or flag)
+    }
+
+    fun mostrar(c: Context, registro: Api.Registro, cap: Captura) {
+        val id = registro.id ?: return
+        criarCanais(c)
+
+        val estabelecimento = registro.estabelecimento ?: cap.titulo.ifBlank { "Compra no cartão" }
+        val final = registro.cartaoFinal?.let { " · final $it" } ?: ""
+        val quando = registro.ocorridaEm?.take(16)?.replace("T", " ")?.substringAfter("-")?.let { " · ${it.substringAfter("-")}" } ?: ""
+
+        val construtor = NotificationCompat.Builder(c, CANAL)
+            .setSmallIcon(R.drawable.ic_contas)
+            .setContentTitle("${brl(registro.valor)} · $estabelecimento")
+            .setContentText("De quem é esta compra?$final$quando")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("De quem é esta compra?$final$quando"))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+
+        var codigo = id * 10
+        registro.donos.take(2).forEach { dono ->
+            construtor.addAction(
+                NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_menu_save,
+                    dono,
+                    pendenteConfirmar(c, id, dono, codigo++)
+                ).build()
+            )
+        }
+
+        val resposta = RemoteInput.Builder(KEY_REPLY)
+            .setLabel("dono, descrição ou 3x")
+            .build()
+        construtor.addAction(
+            NotificationCompat.Action.Builder(
+                android.R.drawable.ic_menu_edit,
+                "✎",
+                pendenteConfirmar(c, id, null, codigo + 500, mutavel = true)
+            ).addRemoteInput(resposta).build()
+        )
+
+        // Falha de notify some em silêncio se for engolida: grava no estado do app,
+        // que é onde o dono consegue ver o motivo.
+        try {
+            NotificationManagerCompat.from(c).notify(TAG, id, construtor.build())
+            Config.anotar(c, "ultima_pergunta", System.currentTimeMillis().toString())
+        } catch (erro: Exception) {
+            Config.anotar(c, "ultimo_erro", "pergunta: ${erro.message ?: erro.javaClass.simpleName}")
+        }
+    }
+
+    /** Atualiza a própria notificação depois da ação (fecha o campo de resposta). */
+    fun marcarConfirmada(c: Context, id: Int, resposta: String, ok: Boolean) {
+        val gerente = NotificationManagerCompat.from(c)
+        if (!ok) {
+            val falha = NotificationCompat.Builder(c, CANAL_FALHA)
+                .setSmallIcon(R.drawable.ic_contas)
+                .setContentTitle("Não deu para lançar")
+                .setContentText("A compra continua na tela Entrada. Verifique a conexão.")
+                .setAutoCancel(true)
+                .build()
+            runCatching { gerente.notify(TAG + "-falha", id + 100000, falha) }
+            return
+        }
+
+        val confirmada = NotificationCompat.Builder(c, CANAL)
+            .setSmallIcon(R.drawable.ic_contas)
+            .setContentTitle("✓ Lançado: $resposta")
+            .setContentText("Compra classificada e gravada no app.")
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setTimeoutAfter(8000)
+            .setAutoCancel(true)
+            .build()
+        runCatching { gerente.notify(TAG, id, confirmada) }
+    }
+
+    fun cancelar(c: Context, id: Int) {
+        runCatching { NotificationManagerCompat.from(c).cancel(TAG, id) }
+    }
+
+    /** Notificação mínima para o serviço de escuta não ser morto em silêncio. */
+    fun servicoAtivo(c: Context): Notification {
+        criarCanais(c)
+        return NotificationCompat.Builder(c, CANAL_FALHA)
+            .setSmallIcon(R.drawable.ic_contas)
+            .setContentTitle("Captura de compras ativa")
+            .setContentText("Lendo apenas as notificações do banco.")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setOngoing(true)
+            .build()
+    }
+}

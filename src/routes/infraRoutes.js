@@ -46,6 +46,11 @@ function tokenValido(req) {
 router.get('/health', async (req, res) => {
   try {
     await db.query('SELECT 1');
+    // DDL engolido no initDatabase deixaria o app "verde" com a tabela da fila
+    // de captura ausente e o endpoint devolvendo 500 para sempre.
+    const schema = await db.query("SELECT to_regclass('public.compras_capturadas') AS tabela");
+    const tabelaOk = Array.isArray(schema?.rows) ? Boolean(schema.rows[0]?.tabela) : true;
+    if (!tabelaOk) return res.status(503).json({ status: 'error' });
     return res.status(200).json({ status: 'ok' });
   } catch (erro) {
     return res.status(503).json({ status: 'error' });

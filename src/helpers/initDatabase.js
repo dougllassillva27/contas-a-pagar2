@@ -277,6 +277,54 @@ async function initDatabase() {
       'CREATE INDEX IF NOT EXISTS idx_pluggy_faturas_usuario_venc ON pluggy_faturas(usuario_id, fatura_vencimento)'
     );
 
+    // 15. Dispositivos autorizados a capturar compra (app Android).
+    // O token é guardado só como hash: o APK nunca carrega o API_TOKEN global, que
+    // abre rotas de dono como o copiar-mensal.
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS dispositivos (
+          id SERIAL PRIMARY KEY,
+          usuario_id INT NOT NULL REFERENCES Usuarios(Id) ON DELETE CASCADE,
+          nome VARCHAR(80) NOT NULL,
+          token_hash VARCHAR(64) NOT NULL UNIQUE,
+          criado_em TIMESTAMP DEFAULT NOW(),
+          ultimo_uso_em TIMESTAMP,
+          revogado_em TIMESTAMP
+      )
+    `);
+
+    // 16. Fila de compras capturadas (notificação ou Open Finance).
+    // A captura é um fato bruto: só vira lançamento depois da confirmação humana
+    // (dono/descrição), porque a maior parte das compras é de terceiros.
+    // origem_id é a chave de idempotência do aparelho (id da notificação), não um
+    // hash de valor + minuto, que perderia compras iguais e duplicaria no reenvio.
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS compras_capturadas (
+          id SERIAL PRIMARY KEY,
+          usuario_id INT NOT NULL REFERENCES Usuarios(Id) ON DELETE CASCADE,
+          origem VARCHAR(20) NOT NULL DEFAULT 'notificacao',
+          fonte VARCHAR(120) NOT NULL,
+          origem_id VARCHAR(160) NOT NULL,
+          titulo VARCHAR(200),
+          texto_bruto TEXT,
+          valor NUMERIC(18, 2),
+          estabelecimento VARCHAR(200),
+          cartao_final VARCHAR(4),
+          ocorrida_em TIMESTAMP,
+          status VARCHAR(20) NOT NULL DEFAULT 'pendente',
+          erro_parse TEXT,
+          lancamento_id INT,
+          criado_em TIMESTAMP DEFAULT NOW(),
+          confirmado_em TIMESTAMP,
+          CONSTRAINT uq_compras_capturadas_origem UNIQUE (usuario_id, origem_id)
+      )
+    `);
+    await db.query(
+      'CREATE INDEX IF NOT EXISTS idx_compras_capturadas_usuario_status ON compras_capturadas(usuario_id, status)'
+    );
+    await db.query(
+      'CREATE INDEX IF NOT EXISTS idx_compras_capturadas_ocorrida ON compras_capturadas(usuario_id, ocorrida_em DESC)'
+    );
+
     console.log('✅ Database inicializado com sucesso.');
   } catch (err) {
     console.error('❌ Erro ao inicializar o database:', err.message);

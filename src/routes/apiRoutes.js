@@ -14,6 +14,7 @@ module.exports = function (repo) {
   const lancamentosRoutes = require('./lancamentos/lancamentosRoutes')(repo);
   const outrosRoutes = require('./outros/outrosRoutes')(repo);
   const conciliacaoRoutes = require('./conciliacao/conciliacaoRoutes')(repo);
+  const comprasCapturadasRoutes = require('./comprasCapturadas/comprasCapturadasRoutes')(repo);
 
   // Monta todas as rotas nos mesmos paths anteriores
   router.use('/', dashboardRoutes);
@@ -22,6 +23,7 @@ module.exports = function (repo) {
   router.use('/', lancamentosRoutes);
   router.use('/', outrosRoutes);
   router.use('/', conciliacaoRoutes);
+  router.use('/', comprasCapturadasRoutes);
 
   return router;
 };

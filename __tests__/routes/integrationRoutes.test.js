@@ -29,6 +29,14 @@ jest.mock('../../src/repositories/LancamentoRepository', () => ({
   }),
 }));
 
+// A rota agora fecha a captura correspondente (fila do celular) depois de gravar.
+// Aqui só interessa que a chamada não derrube o lançamento.
+jest.mock('../../src/services/comprasCapturadasService', () => ({
+  vincularPorLancamento: jest.fn().mockResolvedValue(0),
+}));
+
+const comprasCapturadasService = require('../../src/services/comprasCapturadasService');
+
 const integrationRoutes = require('../../src/routes/integrationRoutes');
 
 // O limiter real (20 req/15min por IP) bloquearia a suíte inteira (429).
@@ -71,6 +79,11 @@ describe('Rotas de Integração M2M (integrationRoutes)', () => {
       .send({ descricao: 'Lançamento Bot', valor: 100, tipo: 'fixa', usuario_id: 1 });
 
     expect(res.status).toBe(201);
+    // Compra criada por fora (WhatsApp, bot, widget) também fecha a captura da fila.
+    expect(comprasCapturadasService.vincularPorLancamento).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ valor: 100 })
+    );
     expect(repo.addLancamento).toHaveBeenCalled();
   });
 

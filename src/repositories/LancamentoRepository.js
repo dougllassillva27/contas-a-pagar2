@@ -422,6 +422,49 @@ async function addLancamento(userId, dados) {
 }
 
 // ==============================================================================
+// addLancamentoComId — mesma inserção do addLancamento, mas devolvendo o Id.
+// Existe para a confirmação de compra capturada conseguir amarrar
+// compras_capturadas.lancamento_id sem um SELECT por valor/descrição (corrida).
+// Não substitui addLancamento: o caminho antigo é usado por vários fluxos e não
+// devolve id de propósito.
+// ==============================================================================
+async function addLancamentoComId(userId, dados) {
+  const dataVencimento = dados.dataBase ? new Date(dados.dataBase) : new Date();
+  const terceiroNormalizado = normalizarTerceiro(dados.nomeTerceiro);
+
+  const query = `
+    WITH mes_ano AS (
+      SELECT EXTRACT(MONTH FROM $7::timestamptz)::integer AS mes,
+             EXTRACT(YEAR FROM $7::timestamptz)::integer AS ano
+    )
+    INSERT INTO Lancamentos
+      (UsuarioId, Descricao, Valor, Tipo, Categoria, Status, DataVencimento,
+       ParcelaAtual, TotalParcelas, NomeTerceiro, Ordem, MesVencimento, AnoVencimento)
+    SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+      (SELECT COALESCE(MAX(Ordem), 0) + 1 FROM Lancamentos WHERE UsuarioId = $1),
+      mes, ano
+    FROM mes_ano
+    RETURNING Id
+  `;
+  const resultado = await db.query(query, [
+    userId,
+    dados.descricao,
+    dados.valor,
+    dados.tipo,
+    dados.categoria,
+    dados.status || STATUS.PENDENTE,
+    dataVencimento,
+    dados.parcelaAtual || null,
+    dados.totalParcelas || null,
+    terceiroNormalizado,
+  ]);
+  const mes = dataVencimento.getMonth() + 1;
+  const ano = dataVencimento.getFullYear();
+  invalidateDashboardCache(userId, mes, ano);
+  return resultado.rows[0].id;
+}
+
+// ==============================================================================
 // ✅ NOVO: Lançamento em massa (bulk) — transação segura
 // ==============================================================================
 async function addLancamentosBulk(userId, dadosBase, terceiros) {
@@ -1287,6 +1330,7 @@ module.exports = {
   getDashboardDataModular,
   invalidateDashboardCache,
   addLancamento,
+  addLancamentoComId, // ✅ Usado pela confirmação de compra capturada (devolve Id)
   addLancamentosBulk, // ✅ Novo método exportado
   updateLancamento,
   updateStatus,

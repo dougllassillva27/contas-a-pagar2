@@ -8,6 +8,7 @@ const router = express.Router();
 const { parseValor, normalizarTipoIntegracao, normalizarParcelasPorTipo } = require('../helpers/parseHelpers');
 const { normalizarTerceiro } = require('../repositories/LancamentoRepository');
 const { STATUS, TIPO } = require('../constants');
+const comprasCapturadasService = require('../services/comprasCapturadasService');
 
 const { integracaoLimiter } = require('../middlewares/rateLimiter');
 
@@ -102,6 +103,13 @@ module.exports = function (repo, apiAuth) {
       };
 
       await repo.addLancamento(idUsuarioFinal, dados);
+
+      // Se essa compra já estava na fila de captura (notificação do celular), ela
+      // fecha aqui: o WhatsApp, o bot e o widget também precisam "dar baixa".
+      await comprasCapturadasService.vincularPorLancamento(idUsuarioFinal, {
+        valor: valorFinal,
+        data: dados.dataBase,
+      });
 
       return res.status(201).json({
         success: true,

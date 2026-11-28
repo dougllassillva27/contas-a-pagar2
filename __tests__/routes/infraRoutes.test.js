@@ -38,12 +38,22 @@ describe('GET /ping', () => {
 describe('GET /health (público)', () => {
   test('deve retornar 200 quando banco está online', async () => {
     db.query.mockResolvedValueOnce({});
+    db.query.mockResolvedValueOnce({ rows: [{ tabela: 'compras_capturadas' }] });
     const res = await request(app).get('/health');
 
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
     expect(res.body).not.toHaveProperty('uptime');
     expect(db.query).toHaveBeenCalledWith('SELECT 1');
+  });
+
+  test('deve retornar 503 quando a tabela da fila de captura não existe', async () => {
+    db.query.mockResolvedValueOnce({});
+    db.query.mockResolvedValueOnce({ rows: [{ tabela: null }] });
+    const res = await request(app).get('/health');
+
+    expect(res.status).toBe(503);
+    expect(res.body.status).toBe('error');
   });
 
   test('deve retornar 503 quando banco está offline', async () => {

@@ -1922,6 +1922,7 @@ a:focus {
 
 .conciliacao-sub-cab {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 12px 0 4px;
@@ -1930,6 +1931,13 @@ a:focus {
   letter-spacing: 0.04em;
   color: var(--text-secondary);
   font-weight: 600;
+}
+
+/* total da subseção alinhado à direita, como o cabeçalho da coluna */
+.conciliacao-sub-cab .conciliacao-total {
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 /* Telas médias: 2 colunas; celular: 1 */
@@ -2370,3 +2378,186 @@ a:focus {
 
 
 
+
+/* ==============================================================================
+   ENTRADA (compras capturadas do celular)
+   Uma linha por compra, dono em pílula e descrição entre parênteses. Fonte de
+   modal >= 1rem porque 0.85rem ele classifica como ilegível no celular.
+   ============================================================================== */
+.entrada-badge {
+  margin-left: auto;
+  background: #ef5350;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  border-radius: 10px;
+  padding: 1px 7px;
+}
+
+#entradaSaude {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+#entradaSaude.entrada-saude-alerta {
+  color: #ef5350;
+}
+
+#entradaCorpo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 1rem;
+}
+
+.entrada-linha {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.entrada-esq {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.entrada-desc {
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.entrada-sub {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.entrada-dir {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex: none;
+}
+
+.entrada-valor {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.entrada-acoes {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.entrada-pilula,
+.entrada-lancar,
+.entrada-ignorar,
+.entrada-compl,
+.entrada-parcelas,
+.entrada-valor-input {
+  min-height: 40px;
+  border-radius: 8px;
+  font-family: inherit;
+}
+
+.entrada-parcelas {
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  min-width: 86px;
+}
+
+.entrada-pilula {
+  padding: 0 12px;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  background: rgba(96, 165, 250, 0.12);
+  color: #60a5fa;
+  font-weight: 600;
+  cursor: pointer;
+}
+.entrada-pilula:hover {
+  background: rgba(96, 165, 250, 0.2);
+}
+
+.entrada-compl {
+  width: 160px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+}
+
+.entrada-valor-input {
+  width: 118px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  text-align: right;
+}
+
+.entrada-lancar {
+  padding: 0 14px;
+  border: 1px solid rgba(102, 187, 106, 0.45);
+  background: rgba(102, 187, 106, 0.14);
+  color: #66bb6a;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.entrada-ignorar {
+  min-width: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.entrada-processando {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.entrada-invalido {
+  border-color: #ef5350 !important;
+}
+
+.entrada-vazio {
+  padding: 18px 4px;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+}
+
+@media (max-width: 620px) {
+  .entrada-linha {
+    flex-direction: column;
+  }
+  .entrada-dir {
+    width: 100%;
+    align-items: flex-start;
+  }
+  .entrada-acoes {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .entrada-compl {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}

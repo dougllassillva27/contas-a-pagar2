@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AMOLED: fundo preto puro, superfícies quase preto, elevação por linha de 1px -->
+    <color name="bg">#000000</color>
+    <color name="surface">#0A0A0A</color>
+    <color name="surface_2">#101012</color>
+    <color name="line">#1F1F22</color>
+    <!-- Fio de CONTROLE (campo, botão secundário): precisa de 3:1 contra o preto.
+         O #1F1F22 fica só como moldura de cartão, que não é alvo de toque. -->
+    <color name="line_strong">#5C5C66</color>
+    <color name="ink">#F2F0EB</color>
+    <color name="ink_soft">#D9D6CF</color>
+    <color name="muted">#8E8E93</color>
+    <color name="accent">#5AA9FF</color>
+    <color name="accent_ink">#0B1220</color>
+    <color name="ok">#7BD88F</color>
+    <color name="warn">#FFC857</color>
+    <color name="danger">#FF8A80</color>
+    <color name="pill_ok">#1A2E1F</color>
+    <color name="pill_warn">#2E2617</color>
+    <color name="pill_danger">#2E1A1A</color>
+</resources>

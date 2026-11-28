@@ -1,0 +1,287 @@
+// ==============================================================================
+// entrada.js - modal "Entrada" (compras capturadas do celular)
+// ==============================================================================
+// A compra chega pelo app Android (ou pela Pluggy) e para aqui: nada vira
+// lançamento sem o dono. Cada linha resolve com UM toque na pílula do dono,
+// porque 71% das compras do mês são de terceiros.
+//
+// Sem modal de "Sucesso" e sem reload: a linha sai, o contador cai, o foco vai
+// para a próxima. O aviso genérico de sucesso do ui.js recarrega a página, o que
+// jogaria a lista para o topo a cada confirmação.
+// ==============================================================================
+
+import { escapeHTML } from './shared.js';
+
+const brl = (n) =>
+  'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function csrf() {
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  return meta ? meta.content : '';
+}
+
+function abrirModal() {
+  if (typeof window.registerModalOpen === 'function') {
+    window.registerModalOpen();
+    return;
+  }
+  // Fallback: mesmo efeito do registerModalOpen (foco, scroll travado, voltar fecha)
+  if (document.activeElement) document.activeElement.blur();
+  document.body.classList.add('no-scroll');
+  history.pushState({ modal: true }, '');
+}
+
+function dataHora(valor) {
+  if (!valor) return '';
+  const d = new Date(valor);
+  if (Number.isNaN(d.getTime())) return '';
+  const hoje = new Date();
+  const mesmoDia =
+    d.getDate() === hoje.getDate() && d.getMonth() === hoje.getMonth() && d.getFullYear() === hoje.getFullYear();
+  const hora = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (mesmoDia) return `hoje ${hora}`;
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${hora}`;
+}
+
+function saude(resumo) {
+  const alvo = document.getElementById('entradaSaude');
+  if (!alvo) return;
+  if (!resumo || !resumo.ultimaCapturaEm) {
+    alvo.className = 'entrada-saude entrada-saude-alerta';
+    alvo.textContent = 'nenhuma compra capturada ainda. Se a captura deveria estar ligada, confira o app no celular.';
+    return;
+  }
+  const horas = (Date.now() - new Date(resumo.ultimaCapturaEm).getTime()) / 3600000;
+  const quando = dataHora(resumo.ultimaCapturaEm);
+  const total = (resumo.pendentes || 0) + (resumo.semValor || 0);
+  if (horas > 48) {
+    alvo.className = 'entrada-saude entrada-saude-alerta';
+    alvo.textContent = `${total} para classificar · última captura em ${quando} (captura parada, confira o celular)`;
+  } else {
+    alvo.className = 'entrada-saude';
+    alvo.textContent = `${total} para classificar · última captura ${quando}`;
+  }
+}
+
+function pilulasDonos(donos) {
+  // "Eu" sempre presente: a maior parte das compras do mês é de terceiros, mas a
+  // própria também precisa de um toque só. O servidor normaliza "Eu" para NULL.
+  const lista = ['Eu', ...(donos || [])].slice(0, 5);
+  return lista
+    .map(
+      (nome) =>
+        `<button type="button" class="entrada-pilula" data-dono="${escapeHTML(nome)}">${escapeHTML(nome)}</button>`
+    )
+    .join('');
+}
+
+function opcoesParcelas() {
+  const opcoes = ['<option value="1">única</option>'];
+  for (const n of [2, 3, 4, 5, 6, 10, 12]) {
+    opcoes.push(`<option value="${n}">${n}x</option>`);
+  }
+  return opcoes.join('');
+}
+
+function linha(item, donos) {
+  const valor = item.valor == null ? null : Number(item.valor);
+  const titulo = item.estabelecimento || item.titulo || 'Compra no cartão';
+  const final = item.cartao_final ? ` · final ${escapeHTML(item.cartao_final)}` : '';
+  const semValor = valor == null;
+
+  return `<div class="entrada-linha" data-id="${item.id}">
+      <div class="entrada-esq">
+        <span class="entrada-desc">${escapeHTML(titulo)}</span>
+        <span class="entrada-sub">${escapeHTML(dataHora(item.ocorrida_em || item.criado_em))}${final}${
+    item.erro_parse ? ' · não consegui ler o valor' : ''
+  }</span>
+      </div>
+      <div class="entrada-dir">
+        ${
+          semValor
+            ? `<input class="entrada-valor-input" type="text" inputmode="decimal" placeholder="valor" aria-label="Valor da compra">`
+            : `<span class="entrada-valor">${brl(valor)}</span>`
+        }
+        <div class="entrada-acoes">
+          ${pilulasDonos(donos)}
+          <select class="entrada-parcelas" aria-label="Parcelas">${opcoesParcelas()}</select>
+          <input class="entrada-compl" type="text" placeholder="(descrição)" aria-label="Descrição entre parênteses">
+          <button type="button" class="entrada-lancar">Lançar</button>
+          <button type="button" class="entrada-ignorar" title="Não é despesa (estorno, teste)">&times;</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function vazio() {
+  return `<div class="entrada-vazio">Nada para classificar. Toda compra capturada já virou lançamento.</div>`;
+}
+
+function render(dados) {
+  const corpo = document.getElementById('entradaCorpo');
+  if (!corpo) return;
+  const itens = dados.itens || [];
+  corpo.innerHTML = itens.length ? itens.map((i) => linha(i, dados.donos)).join('') : vazio();
+  saude(dados.resumo);
+  atualizarBadge((dados.resumo?.pendentes || 0) + (dados.resumo?.semValor || 0));
+}
+
+function atualizarBadge(total) {
+  const badge = document.getElementById('badgeEntrada');
+  if (!badge) return;
+  badge.textContent = total > 0 ? String(total) : '';
+  badge.style.display = total > 0 ? 'inline-block' : 'none';
+}
+
+async function carregar() {
+  const corpo = document.getElementById('entradaCorpo');
+  if (corpo) corpo.innerHTML = '<div class="entrada-vazio">carregando…</div>';
+  try {
+    const resposta = await fetch('/api/compras-capturadas', { headers: { accept: 'application/json' } });
+    const dados = await resposta.json();
+    if (!resposta.ok || !dados.success) throw new Error(dados.mensagem || 'falha ao carregar');
+    render(dados);
+    return dados;
+  } catch (err) {
+    if (corpo) corpo.innerHTML = `<div class="entrada-vazio">${escapeHTML(err.message)}</div>`;
+    return null;
+  }
+}
+
+async function postar(id, acao, corpo) {
+  const resposta = await fetch(`/api/compras-capturadas/${id}/${acao}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'x-csrf-token': csrf(),
+    },
+    body: JSON.stringify(corpo || {}),
+  });
+  const dados = await resposta.json().catch(() => ({}));
+  if (!resposta.ok || !dados.success) throw new Error(dados.mensagem || dados.error || 'falha ao confirmar');
+  return dados;
+}
+
+function lerValorDigitado(texto) {
+  const limpo = String(texto || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.');
+  const numero = Number(limpo);
+  return Number.isFinite(numero) ? numero : null;
+}
+
+async function confirmarLinha(div, corpo) {
+  const id = div.dataset.id;
+  const semValor = div.querySelector('.entrada-valor-input');
+  if (semValor) {
+    const valor = lerValorDigitado(semValor.value);
+    if (!valor || valor <= 0) {
+      semValor.focus();
+      semValor.classList.add('entrada-invalido');
+      return;
+    }
+    corpo.valor = valor;
+  }
+  const compl = div.querySelector('.entrada-compl');
+  if (compl && compl.value.trim()) corpo.complemento = compl.value.trim();
+
+  const seletor = div.querySelector('.entrada-parcelas');
+  const parcelas = seletor ? parseInt(seletor.value, 10) : 1;
+  if (Number.isInteger(parcelas) && parcelas > 1) corpo.parcelas = parcelas;
+
+  div.classList.add('entrada-processando');
+  try {
+    const resultado = await postar(id, 'confirmar', corpo);
+    div.remove();
+    if (resultado.vinculado) {
+      const aviso = document.createElement('div');
+      aviso.className = 'entrada-vazio';
+      aviso.textContent = 'Esse lançamento já existia. Vinculei em vez de duplicar.';
+      document.getElementById('entradaCorpo')?.prepend(aviso);
+      setTimeout(() => aviso.remove(), 4000);
+    }
+    renumerar();
+  } catch (err) {
+    div.classList.remove('entrada-processando');
+    div.querySelector('.entrada-compl')?.classList.add('entrada-invalido');
+    const alvo = document.getElementById('entradaSaude');
+    if (alvo) {
+      alvo.className = 'entrada-saude entrada-saude-alerta';
+      alvo.textContent = err.message;
+    }
+  }
+}
+
+async function ignorarLinha(div) {
+  div.classList.add('entrada-processando');
+  try {
+    await postar(div.dataset.id, 'ignorar', {});
+    div.remove();
+    renumerar();
+  } catch (err) {
+    div.classList.remove('entrada-processando');
+  }
+}
+
+// Corrige contador e saúde sem recarregar a lista inteira.
+function renumerar() {
+  const restantes = document.querySelectorAll('#entradaCorpo .entrada-linha').length;
+  atualizarBadge(restantes);
+  const alvo = document.getElementById('entradaSaude');
+  if (alvo && restantes === 0) alvo.textContent = 'nada para classificar';
+  else if (alvo) alvo.textContent = `${restantes} para classificar`;
+}
+
+function ligarEventos() {
+  const corpo = document.getElementById('entradaCorpo');
+  if (!corpo || corpo.dataset.ligado) return;
+  corpo.dataset.ligado = '1';
+
+  corpo.addEventListener('click', (evento) => {
+    const div = evento.target.closest('.entrada-linha');
+    if (!div) return;
+
+    if (evento.target.classList.contains('entrada-pilula')) {
+      confirmarLinha(div, { terceiro: evento.target.dataset.dono });
+      return;
+    }
+    if (evento.target.classList.contains('entrada-lancar')) {
+      const livre = div.querySelector('.entrada-dono-livre');
+      confirmarLinha(div, { terceiro: livre && livre.value.trim() ? livre.value.trim() : null });
+      return;
+    }
+    if (evento.target.classList.contains('entrada-ignorar')) {
+      ignorarLinha(div);
+    }
+  });
+
+  // Enter no campo de descrição lança a compra (uma mão no volante, outra no celular)
+  corpo.addEventListener('keydown', (evento) => {
+    if (evento.key !== 'Enter') return;
+    const div = evento.target.closest('.entrada-linha');
+    if (!div) return;
+    evento.preventDefault();
+    confirmarLinha(div, {});
+  });
+}
+
+export async function abrirModalEntrada() {
+  const modal = document.getElementById('modalEntrada');
+  if (!modal) return;
+  abrirModal();
+  modal.classList.add('active');
+  ligarEventos();
+  await carregar();
+}
+
+window.abrirModalEntrada = abrirModalEntrada;
+
+// Badge do menu lateral já no carregamento da página: ele precisa saber que há
+// compra esperando sem abrir o modal.
+document.addEventListener('DOMContentLoaded', () => {
+  fetch('/api/compras-capturadas?limite=1', { headers: { accept: 'application/json' } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (d?.resumo) atualizarBadge((d.resumo.pendentes || 0) + (d.resumo.semValor || 0));
+    })
+    .catch(() => {});
+});

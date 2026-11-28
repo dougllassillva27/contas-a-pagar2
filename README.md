@@ -167,6 +167,19 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 
 ---
 
+### 📲 Captura de Compras pelo Celular (notificação do banco)
+
+- **Leitura da notificação**: app Android próprio (`android/captura-notificacoes/`) escuta só os pacotes do banco (`com.santander.app`, `br.com.santander.way`) e manda o texto bruto para `POST /api/v1/integracao/notificacao`
+- **Fila, não lançamento**: a compra entra em `compras_capturadas` como fato bruto. Nada vira lançamento sem a confirmação do dono, porque a maior parte das compras do mês é de terceiros
+- **Pergunta na bandeja**: o app publica a própria notificação com os botões do dono mais usado (Eu, Mãe, Casa, ...) e um campo de resposta. `Mãe mercado` grava dono e descrição entre parênteses; `Davi 3x` grava parcelamento
+- **Data da compra**: o lançamento nasce com a data da compra, nunca com a data do toque. Mês fechado bloqueia com erro explícito em vez de gravar escondido
+- **Deduplicação em três frentes**: chave de origem do aparelho, valor + minuto + estabelecimento (o banco republica o mesmo aviso) e vínculo com lançamento já digitado no mesmo dia
+- **Token por aparelho**: a tabela `dispositivos` guarda só o hash, revogável por `node src/scripts/criarDispositivo.js --revogar <id>`. O `API_TOKEN` global nunca vai para o APK
+- **Tela Entrada**: o que não foi classificado no celular aparece no app web (atalho `Alt + E`), com pílulas de dono, seletor de parcelas e faixa de "captura parada há N dias"
+- **Fecha nos dois sentidos**: compra lançada pelo WhatsApp, bot, widget ou digitação também dá baixa na fila, e o que foi classificado na Entrada não duplica na conciliação
+
+---
+
 ## ⚙️ Ferramentas Avançadas
 
 - **Motor de Sincronização Dinâmico (Core Engine)**
@@ -285,6 +298,7 @@ Focando em agilidade e ergonomia para quem utiliza o sistema pelo computador, o 
 - <kbd>Alt</kbd> + <kbd>I</kbd>: Abre a tela de **Relatório/Impressão** do mês atual.
 - <kbd>Alt</kbd> + <kbd>K</kbd>: Abre a **Conciliação** (fatura do banco x lançamentos do app).
 - <kbd>Alt</kbd> + <kbd>R</kbd>: Abre as **Recorrências** (assinaturas e contas fixas do cartão).
+- <kbd>Alt</kbd> + <kbd>E</kbd>: Abre a **Entrada** (compras capturadas pelo celular, esperando dono).
 - <kbd>Esc</kbd>: Fecha qualquer modal ativo ou menu de contexto instantaneamente.
 
 ---
@@ -366,6 +380,7 @@ O script utiliza o `API_TOKEN` definido no seu `.env` para garantir que apenas o
 | **Monitoramento** | Google Apps Script (Triggers)   |
 | **Bot Telegram**  | node-telegram-bot-api (webhook) |
 | **Widget Desktop**| Electron 30 + axios             |
+| **App Android**   | Kotlin nativo (NotificationListenerService + WorkManager), APK fora da loja |
 | **Open Finance**  | Pluggy API (`fetch` nativo, sem SDK) |
 | **Testes**        | Jest 30 + Supertest 7           |
 
@@ -379,6 +394,7 @@ O projeto segue uma arquitetura **modular** com separação clara de responsabil
 | :--------------- | :------------------ | :-------------------------------------------------------------- |
 | **Entrada**      | `src/app.js`        | Configuração do Express, sessão e montagem dos módulos          |
 | **Módulos**      | `src/modules/`      | Funcionalidades independentes (Bot Telegram, Estimativa de Luz, Widget Desktop) |
+| **App Android**  | `android/`          | App Kotlin que lê a notificação do banco e pergunta de quem é a compra |
 | **Rotas**        | `src/routes/`       | Handlers de cada grupo de endpoints                             |
 | **Middlewares**  | `src/middlewares/`  | Autenticação web (sessão), API (token) e logger                 |
 | **Helpers**      | `src/helpers/`      | Parsing, async handler e inicialização do banco                 |
@@ -397,6 +413,8 @@ O projeto segue uma arquitetura **modular** com separação clara de responsabil
 
 ```txt
 /
+├── android/
+│   └── captura-notificacoes/              # App Android (Kotlin): lê a notificação e pergunta o dono
 ├── docs/
 │   ├── SaaS/
 │   │   └── Inicialização.md               # Guia para novas instâncias Neon + Render
@@ -645,6 +663,10 @@ PLUGGY_ITEM_ID=item_id_da_conexao
 PLUGGY_ACCOUNT_ID=account_id_do_cartao
 # Em HTTP puro (preview na VPS sem TLS) o cookie precisa disto, senão o login não persiste
 COOKIE_SECURE=false
+
+# Captura por notificação (app Android) - pacotes cujas notificações são aceitas.
+# O app manda o texto bruto; o servidor só grava se a fonte estiver nesta lista.
+NOTIFICACAO_PACKAGES=com.santander.app,br.com.santander.way
 ```
 
 ### 5️⃣ Rodar
@@ -659,7 +681,9 @@ Acesse: `http://localhost:3000`
 
 ## 🧪 Testes Automatizados (Jest & Supertest)
 
-A aplicação possui uma suíte de testes robusta contendo **369 testes automatizados** com execução ultrarrápida (~10s totais).
+A aplicação possui uma suíte de testes robusta contendo **402 testes automatizados** com execução ultrarrápida (~11s totais). Estado atual: 400 passando, 1 skipped e 1 falha pré-existente conhecida no motor de conciliação (`recorrência precisa de âncora`).
+
+- **Captura por notificação**: parser do texto do banco testado com as notificações reais (valor, cartão, data, hora, estabelecimento), interpretação da resposta digitada (`Mãe mercado`, `Davi 3x`) e rotas M2M cobrindo reenvio, pacote fora da lista, duplicata, mês fechado e compra sem valor.
 
 - **Unitários**: Regras de negócio, _parseHelpers_, formatadores, cálculo de datas (fuso UTC-3 blindado) e motor de regras SaaS.
 - **Conciliação do cartão**: motor de _match_ testado isoladamente (parcela escrita no nome do banco, valor + similaridade, valor aproximado só com âncora ou candidato único, rateio 1:N por descrição e por recorrência cadastrada, rejeição de ambiguidade, pagamento de fatura e projeções do conector).

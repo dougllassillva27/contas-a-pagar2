@@ -17,17 +17,19 @@ const path = require('path');
 const db = require('./config/db');
 const repo = require('./repositories/FinanceiroRepository');
 const { authMiddleware, createApiAuth, createAuthHybrid } = require('./middlewares/auth');
+const { criarDeviceAuth } = require('./middlewares/deviceAuth');
 const requestLogger = require('./middlewares/logger');
 const initDatabase = require('./helpers/initDatabase');
 const infraRoutes = require('./routes/infraRoutes');
 const publicRoutes = require('./routes/publicRoutes');
 const integrationRoutes = require('./routes/integrationRoutes');
+const notificacaoRoutes = require('./routes/notificacaoRoutes');
 const apiRoutes = require('./routes/apiRoutes');
 const authRoutes = require('./routes/authRoutes');
 const telegramRoutes = require('./modules/botTelegram/telegramRoutes');
 const dataHoraRoutes = require('./modules/dataHora/dataHoraRoutes');
 const calcularLuzRoutes = require('./modules/calcularLuz/calcularLuzRoutes');
-const { apiLimiter } = require('./middlewares/rateLimiter');
+const { apiLimiter, notificacaoLimiter } = require('./middlewares/rateLimiter');
 const { csrfProtect } = require('./middlewares/csrf');
 const normalizePath = require('./middlewares/normalizePath');
 const { loginBanMiddleware } = require('./middlewares/loginBan');
@@ -122,6 +124,14 @@ app.use(infraRoutes);
 
 // 1. Integração Android (API com token) — antes do authMiddleware
 app.use(integrationRoutes(repo, createApiAuth(safeApiToken)));
+
+// 1.2 Captura por notificação do celular — token de APARELHO, não o API_TOKEN global
+app.use(
+  notificacaoRoutes({
+    deviceAuth: criarDeviceAuth(),
+    limiter: notificacaoLimiter,
+  })
+);
 
 // 1.5 Bot Telegram (webhook) — antes do authMiddleware
 app.use(telegramRoutes(repo));

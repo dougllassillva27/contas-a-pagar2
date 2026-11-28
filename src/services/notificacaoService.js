@@ -1,0 +1,143 @@
+// ==============================================================================
+// notificacaoService — leitura da notificação de compra do banco
+// ==============================================================================
+// O app Android não decide nada: ele manda título e texto brutos. Toda a leitura
+// mora aqui, para que corrigir um formato novo do banco seja deploy do servidor,
+// não reinstalação de APK.
+//
+// Formato observado (Santander, cartão final 7089, nov/2026):
+//   "Compra aprovada!"
+//   "Compra no cartão final 7089, de R$ 122,59, em 25/11/26, às 14:43, em BERZERK, aprovada."
+// ==============================================================================
+
+const RE_VALOR = /R\$\s*([\d.]+,\d{2})/;
+const RE_CARTAO = /cart[ãa]o\s+final\s+(\d{4})/i;
+const RE_DATA_HORA = /(\d{2})\/(\d{2})\/(\d{2,4})\s*,?\s*[àa]s\s*(\d{2}:\d{2})/i;
+// O estabelecimento é o ÚLTIMO "em ..." da frase, antes de ", aprovada." quando existe.
+const RE_ESTABELECIMENTO = /[àa]s\s*\d{2}:\d{2}\s*,?\s*em\s+(.+?)(?:\s*,\s*aprovada)?\s*\.?$/i;
+const RE_PARCIALMENTE = /^(compra|compra aprovada|c[oó]pia|notifica[cç][aã]o)$/i;
+
+const MARCAS_COMPRA = [/compra\s+aprovada/i, /compra\s+no\s+cart[ãa]o/i];
+
+/**
+ * A notificação interessa? Só olhamos o que parece compra no cartão.
+ * Serve para ignorar aviso de fatura, saldo, oferta e OTP que cheguem no mesmo pacote.
+ */
+function ehNotificacaoDeCompra(titulo, texto) {
+  const junto = `${titulo || ''}\n${texto || ''}`;
+  return MARCAS_COMPRA.some((re) => re.test(junto)) || RE_VALOR.test(junto);
+}
+
+/** Normaliza valor "1.234,56" -> 1234.56. Devolve null quando não há valor legível. */
+function lerValor(texto) {
+  const m = RE_VALOR.exec(texto || '');
+  if (!m) return null;
+  const numero = Number(m[1].replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(numero) ? numero : null;
+}
+
+/**
+ * Lê a notificação e devolve os campos. `erro` não é exceção: uma notificação que
+ * não casa vira linha com valor nulo, não erro HTTP (perder a compra é pior).
+ */
+function parseNotificacao({ titulo, texto, recebidoEm } = {}) {
+  const corpo = String(texto || '');
+  const valor = lerValor(corpo);
+  const cartao = RE_CARTAO.exec(corpo);
+  const dataHora = RE_DATA_HORA.exec(corpo);
+  const estab = RE_ESTABELECIMENTO.exec(corpo);
+
+  let ocorridaEm = recebidoEm ? new Date(recebidoEm) : null;
+  if (ocorridaEm && Number.isNaN(ocorridaEm.getTime())) ocorridaEm = null;
+
+  if (dataHora) {
+    const [, dia, mes, anoCurto, hora] = dataHora;
+    const ano = anoCurto.length === 2 ? 2000 + Number(anoCurto) : Number(anoCurto);
+    const [h, min] = hora.split(':').map(Number);
+    // Data do banco é hora local de Brasília; o servidor roda em America/Sao_Paulo.
+    const lida = new Date(ano, Number(mes) - 1, Number(dia), h, min, 0, 0);
+    if (!Number.isNaN(lida.getTime())) ocorridaEm = lida;
+  }
+
+  const estabelecimento = estab ? estab[1].trim().replace(/\s+/g, ' ') : null;
+  const faltando = [];
+  if (valor == null) faltando.push('valor');
+  if (!ocorridaEm) faltando.push('data');
+
+  return {
+    valor,
+    cartaoFinal: cartao ? cartao[1] : null,
+    ocorridaEm,
+    estabelecimento,
+    erro: faltando.length ? `não foi possível ler: ${faltando.join(', ')}` : null,
+  };
+}
+
+/** Chave de comparação de nome de dono: sem acento, sem caixa. */
+function normalizarChave(valor) {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+/** Data no padrão que o dono usa na descrição: DD/MM. */
+function diaMes(data) {
+  const d = data instanceof Date ? data : new Date(data);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Descrição no padrão do app: "DD/MM ESTABELECIMENTO (complemento)".
+ * Exemplo real do banco de produção: "26/11 PICPAY.DOUGLAS (pasta Dr. Peanut)".
+ */
+function montarDescricao({ ocorridaEm, estabelecimento, complemento } = {}) {
+  const partes = [diaMes(ocorridaEm), String(estabelecimento || '').trim()].filter(Boolean);
+  const base = partes.join(' ').trim() || 'Compra no cartão';
+  const extra = String(complemento || '').trim();
+  return extra ? `${base} (${extra})` : base;
+}
+
+/**
+ * Interpreta a resposta digitada na notificação (campo de texto do ✎).
+ * Regras: "3x" no fim vira parcelamento; a primeira palavra, quando é um dono
+ * conhecido, define o dono; o resto é o complemento entre parênteses.
+ */
+function interpretarResposta(texto, donosConhecidos = []) {
+  let resto = String(texto || '').trim();
+  if (!resto) return { dono: null, complemento: '', parcelas: null };
+
+  let parcelas = null;
+  const mParcela = /\s(\d{1,2})x$/i.exec(resto);
+  if (mParcela) {
+    parcelas = Number(mParcela[1]);
+    resto = resto.slice(0, mParcela.index).trim();
+  }
+
+  const mapa = new Map(
+    (donosConhecidos || [])
+      .filter(Boolean)
+      .map((n) => [normalizarChave(n), String(n).trim()])
+  );
+
+  let dono = null;
+  const [primeira, ...outras] = resto.split(/\s+/);
+  if (primeira && mapa.has(normalizarChave(primeira))) {
+    dono = mapa.get(normalizarChave(primeira));
+    resto = outras.join(' ');
+  }
+
+  return { dono, complemento: resto.trim(), parcelas: parcelas && parcelas > 1 ? parcelas : null };
+}
+
+module.exports = {
+  ehNotificacaoDeCompra,
+  parseNotificacao,
+  montarDescricao,
+  interpretarResposta,
+  diaMes,
+  // expostos para teste
+  _regex: { RE_VALOR, RE_CARTAO, RE_DATA_HORA, RE_ESTABELECIMENTO, RE_PARCIALMENTE },
+};
