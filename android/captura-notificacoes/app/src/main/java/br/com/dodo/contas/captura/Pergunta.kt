@@ -43,6 +43,18 @@ object Pergunta {
         if (valor == null) "valor não lido"
         else "R$ " + String.format("%,.2f", valor).replace(",", "X").replace(".", ",").replace("X", ".")
 
+    /** ISO em UTC vindo do servidor -> "dd/MM HH:mm" no fuso do aparelho. */
+    private fun quandoLocal(iso: String?): String {
+        if (iso.isNullOrBlank()) return ""
+        return try {
+            java.time.Instant.parse(iso)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm"))
+        } catch (erro: Exception) {
+            ""
+        }
+    }
+
     private fun pendenteConfirmar(c: Context, id: Int, dono: String?, requestCode: Int, mutavel: Boolean = false): PendingIntent {
         val intent = Intent(c, Acoes::class.java).apply {
             action = ACAO
@@ -61,7 +73,9 @@ object Pergunta {
 
         val estabelecimento = registro.estabelecimento ?: cap.titulo.ifBlank { "Compra no cartão" }
         val final = registro.cartaoFinal?.let { " · final $it" } ?: ""
-        val quando = registro.ocorridaEm?.take(16)?.replace("T", " ")?.substringAfter("-")?.let { " · ${it.substringAfter("-")}" } ?: ""
+        // O servidor manda ISO em UTC (2026-11-28T14:34:00.000Z). Cortar a string
+        // mostrava 14:34 em vez de 11:34; formata no fuso do aparelho.
+        val quando = quandoLocal(registro.ocorridaEm).let { if (it.isNotBlank()) " · $it" else "" }
 
         val construtor = NotificationCompat.Builder(c, CANAL)
             .setSmallIcon(R.drawable.ic_contas)
