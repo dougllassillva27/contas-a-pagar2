@@ -13,6 +13,9 @@
 
 import { escapeHTML } from './shared.js';
 
+// Modo da tela: fila de pendentes (padrão) ou lista de ignoradas para recuperar.
+let modoIgnoradas = false;
+
 const brl = (n) =>
   'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -124,13 +127,66 @@ function vazio() {
   return `<div class="entrada-vazio">Nada para classificar. Toda compra capturada já virou lançamento.</div>`;
 }
 
+function linhaIgnorada(item) {
+  const valor = item.valor == null ? null : Number(item.valor);
+  const titulo = item.estabelecimento || item.titulo || 'Compra no cartão';
+  const final = item.cartao_final ? ` · final ${escapeHTML(item.cartao_final)}` : '';
+  return `<div class="entrada-linha entrada-linha-ignorada" data-id="${item.id}">
+      <div class="entrada-esq">
+        <span class="entrada-desc">${escapeHTML(titulo)}</span>
+        <span class="entrada-sub">${escapeHTML(maiuscula(dataHora(item.ocorrida_em || item.criado_em)))}${final}</span>
+      </div>
+      <div class="entrada-dir">
+        <span class="entrada-valor">${valor == null ? '-' : brl(valor)}</span>
+        <div class="entrada-acoes">
+          <button type="button" class="entrada-recuperar">Recuperar</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function vazioIgnoradas() {
+  return `<div class="entrada-vazio">Nenhuma compra ignorada. O que você ignorar nesta tela aparece aqui para recuperar.</div>`;
+}
+
+function atualizarBotaoIgnoradas(resumo) {
+  const botao = document.getElementById('entradaVerIgnoradas');
+  if (!botao) return;
+  const total = Number(resumo?.porStatus?.ignorada || 0);
+  if (modoIgnoradas) {
+    botao.style.display = 'inline-block';
+    botao.textContent = '← voltar para pendentes';
+    return;
+  }
+  botao.style.display = total > 0 ? 'inline-block' : 'none';
+  botao.textContent = `ignoradas (${total})`;
+}
+
 function render(dados) {
   const corpo = document.getElementById('entradaCorpo');
   if (!corpo) return;
   const itens = dados.itens || [];
-  corpo.innerHTML = itens.length ? itens.map((i) => linha(i, dados.donos)).join('') : vazio();
-  saude(dados.resumo);
+  corpo.innerHTML = itens.length
+    ? itens.map((i) => (modoIgnoradas ? linhaIgnorada(i) : linha(i, dados.donos))).join('')
+    : modoIgnoradas
+      ? vazioIgnoradas()
+      : vazio();
+
+  const titulo = document.getElementById('entradaTitulo');
+  if (titulo) titulo.textContent = modoIgnoradas ? 'Ignoradas' : 'Pendentes';
+
+  if (modoIgnoradas) {
+    const alvo = document.getElementById('entradaSaude');
+    if (alvo) {
+      alvo.className = 'entrada-saude';
+      alvo.textContent = `${itens.length} ignorada(s) · "Recuperar" devolve para a fila`;
+    }
+  } else {
+    saude(dados.resumo);
+  }
+
   atualizarBadge((dados.resumo?.pendentes || 0) + (dados.resumo?.semValor || 0));
+  atualizarBotaoIgnoradas(dados.resumo);
 }
 
 function atualizarBadge(total) {
@@ -144,7 +200,8 @@ async function carregar() {
   const corpo = document.getElementById('entradaCorpo');
   if (corpo) corpo.innerHTML = '<div class="entrada-vazio">carregando…</div>';
   try {
-    const resposta = await fetch('/api/compras-capturadas', { headers: { accept: 'application/json' } });
+    const url = modoIgnoradas ? '/api/compras-capturadas?status=ignorada' : '/api/compras-capturadas';
+    const resposta = await fetch(url, { headers: { accept: 'application/json' } });
     const dados = await resposta.json();
     if (!resposta.ok || !dados.success) throw new Error(dados.mensagem || 'falha ao carregar');
     render(dados);
@@ -268,6 +325,21 @@ async function ignorarLinha(div) {
   }
 }
 
+async function recuperarLinha(div) {
+  div.classList.add('entrada-processando');
+  try {
+    await postar(div.dataset.id, 'restaurar', {});
+    await carregar();
+  } catch (err) {
+    div.classList.remove('entrada-processando');
+    const alvo = document.getElementById('entradaSaude');
+    if (alvo) {
+      alvo.className = 'entrada-saude entrada-saude-alerta';
+      alvo.textContent = err.message;
+    }
+  }
+}
+
 // O "×" é vizinho do "Lançar": sem confirmação, um toque errado tira a compra da
 // fila. Usa o mesmo modal de confirmação do resto do app.
 function pedirIgnorar(div) {
@@ -306,10 +378,23 @@ function ligarEventos() {
   if (!corpo || corpo.dataset.ligado) return;
   corpo.dataset.ligado = '1';
 
+  const botaoIgnoradas = document.getElementById('entradaVerIgnoradas');
+  if (botaoIgnoradas && botaoIgnoradas.dataset.ligado !== '1') {
+    botaoIgnoradas.dataset.ligado = '1';
+    botaoIgnoradas.addEventListener('click', () => {
+      modoIgnoradas = !modoIgnoradas;
+      carregar();
+    });
+  }
+
   corpo.addEventListener('click', (evento) => {
     const div = evento.target.closest('.entrada-linha');
     if (!div) return;
 
+    if (evento.target.classList.contains('entrada-recuperar')) {
+      recuperarLinha(div);
+      return;
+    }
     if (evento.target.classList.contains('entrada-pilula')) {
       const campo = div.querySelector('.entrada-dono-livre');
       if (campo) {
@@ -353,6 +438,7 @@ export async function abrirModalEntrada() {
   if (!modal) return;
   abrirModal();
   modal.classList.add('active');
+  modoIgnoradas = false;
   ligarEventos();
   await carregar();
 }

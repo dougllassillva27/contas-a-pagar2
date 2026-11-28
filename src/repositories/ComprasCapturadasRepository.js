@@ -93,6 +93,21 @@ async function listar(usuarioId, { status, limite = 200 } = {}) {
 }
 
 /**
+ * Devolve a compra ignorada para a fila. Só a ignorada volta: confirmada não
+ * desfaz (o lançamento já existe) e duplicada é aviso repetido do banco.
+ */
+async function restaurar(usuarioId, id) {
+  const resultado = await db.query(
+    `UPDATE compras_capturadas
+        SET status = $3, confirmado_em = NULL
+      WHERE id = $1 AND usuario_id = $2 AND status = $4
+      RETURNING id, status, estabelecimento, valor`,
+    [id, usuarioId, STATUS.PENDENTE, STATUS.IGNORADA]
+  );
+  return resultado.rows[0] || null;
+}
+
+/**
  * Saúde da captura para o cabeçalho da tela: a última compra recebida e a
  * contagem por status. Sem isso a tela mostra "nada pendente" em verde mesmo
  * quando o serviço do celular morreu há dias.
@@ -338,6 +353,7 @@ module.exports = {
   reverterParaPendente,
   marcarConfirmada,
   marcarIgnorada,
+  restaurar,
   marcarDuplicada,
   buscarEquivalenteParaVinculo,
   buscarDuplicadaRecente,

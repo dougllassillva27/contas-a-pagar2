@@ -218,6 +218,13 @@ async function ignorar(usuarioId, id) {
   return { id: linha.id, status: linha.status };
 }
 
+/** Volta uma compra ignorada para a fila (o "recuperar" da tela). */
+async function restaurar(usuarioId, id) {
+  const linha = await capturas.restaurar(usuarioId, id);
+  if (!linha) throw new ErroCaptura('só compra ignorada volta para a fila', 'nao_ignorada', 409);
+  return { id: linha.id, status: linha.status };
+}
+
 /**
  * Chamado sempre que um lançamento nasce por fora da tela Entrada (WhatsApp, bot,
  * widget desktop, digitação). Fecha a captura correspondente para a compra não
@@ -240,6 +247,7 @@ module.exports = {
   registrar,
   confirmar,
   ignorar,
+  restaurar,
   vincularPorLancamento,
   nomesDeDono,
 };

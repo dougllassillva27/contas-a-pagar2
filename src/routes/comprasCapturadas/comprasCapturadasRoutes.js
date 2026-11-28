@@ -64,5 +64,18 @@ module.exports = function () {
     }
   });
 
+  router.post('/api/compras-capturadas/:id/restaurar', async (req, res) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ success: false, error: 'id_invalido' });
+      }
+      const resultado = await service.restaurar(req.session.user.id, id);
+      return res.json({ success: true, ...resultado });
+    } catch (err) {
+      return responderErro(res, err);
+    }
+  });
+
   return router;
 };
