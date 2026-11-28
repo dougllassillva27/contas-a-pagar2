@@ -175,8 +175,8 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 - **Data da compra**: o lançamento nasce com a data da compra, nunca com a data do toque. Mês fechado bloqueia com erro explícito em vez de gravar escondido
 - **Deduplicação em três frentes**: chave de origem do aparelho, valor + minuto + estabelecimento (o banco republica o mesmo aviso) e vínculo com lançamento já digitado no mesmo dia
 - **Token por aparelho**: a tabela `dispositivos` guarda só o hash, revogável por `node src/scripts/criarDispositivo.js --revogar <id>`. O `API_TOKEN` global nunca vai para o APK
-- **Tela Entrada**: o que não foi classificado no celular aparece no app web (atalho `Alt + E`), com pílulas de dono, seletor de parcelas e faixa de "captura parada há N dias"
-- **Fecha nos dois sentidos**: compra lançada pelo WhatsApp, bot, widget ou digitação também dá baixa na fila, e o que foi classificado na Entrada não duplica na conciliação
+- **Tela Pendentes**: o que não foi classificado no celular aparece no app web (atalho `Alt + E`), com pílulas de dono, campo de terceiro digitável, seletor de parcelas e faixa de "captura parada há N dias"
+- **Fecha nos dois sentidos**: compra lançada pelo WhatsApp, bot, widget ou digitação também dá baixa na fila, e o que foi classificado na Pendentes não duplica na conciliação
 
 ---
 
@@ -298,7 +298,7 @@ Focando em agilidade e ergonomia para quem utiliza o sistema pelo computador, o 
 - <kbd>Alt</kbd> + <kbd>I</kbd>: Abre a tela de **Relatório/Impressão** do mês atual.
 - <kbd>Alt</kbd> + <kbd>K</kbd>: Abre a **Conciliação** (fatura do banco x lançamentos do app).
 - <kbd>Alt</kbd> + <kbd>R</kbd>: Abre as **Recorrências** (assinaturas e contas fixas do cartão).
-- <kbd>Alt</kbd> + <kbd>E</kbd>: Abre a **Entrada** (compras capturadas pelo celular, esperando dono).
+- <kbd>Alt</kbd> + <kbd>E</kbd>: Abre a **Pendentes** (compras capturadas pelo celular, esperando dono).
 - <kbd>Esc</kbd>: Fecha qualquer modal ativo ou menu de contexto instantaneamente.
 
 ---
@@ -392,7 +392,7 @@ O projeto segue uma arquitetura **modular** com separação clara de responsabil
 
 | Camada           | Diretório           | Responsabilidade                                                |
 | :--------------- | :------------------ | :-------------------------------------------------------------- |
-| **Entrada**      | `src/app.js`        | Configuração do Express, sessão e montagem dos módulos          |
+| **App**          | `src/app.js`        | Configuração do Express, sessão e montagem dos módulos          |
 | **Módulos**      | `src/modules/`      | Funcionalidades independentes (Bot Telegram, Estimativa de Luz, Widget Desktop) |
 | **App Android**  | `android/`          | App Kotlin que lê a notificação do banco e pergunta de quem é a compra |
 | **Rotas**        | `src/routes/`       | Handlers de cada grupo de endpoints                             |

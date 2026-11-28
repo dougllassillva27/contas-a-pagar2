@@ -1,5 +1,5 @@
 // ==============================================================================
-// entrada.js - modal "Entrada" (compras capturadas do celular)
+// entrada.js - modal "Pendentes" (compras capturadas do celular)
 // ==============================================================================
 // A compra chega pelo app Android (ou pela Pluggy) e para aqui: nada vira
 // lançamento sem o dono. O dono pode ser escolhido na pílula (que só preenche o
@@ -44,6 +44,10 @@ function dataHora(valor) {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${hora}`;
 }
 
+function maiuscula(texto) {
+  return texto ? texto.charAt(0).toUpperCase() + texto.slice(1) : texto;
+}
+
 function saude(resumo) {
   const alvo = document.getElementById('entradaSaude');
   if (!alvo) return;
@@ -77,16 +81,8 @@ function pilulasDonos(donos) {
     .join('');
 }
 
-function listaDonos(donos) {
-  // Sugere os nomes já usados, mas o campo aceita nome novo (terceiro que apareceu agora).
-  const lista = [...new Set(['Eu', ...(donos || [])])];
-  return `<datalist id="donosEntrada">${lista
-    .map((nome) => `<option value="${escapeHTML(nome)}"></option>`)
-    .join('')}</datalist>`;
-}
-
 function opcoesParcelas() {
-  const opcoes = ['<option value="1">única</option>'];
+  const opcoes = ['<option value="1">Única</option>'];
   for (const n of [2, 3, 4, 5, 6, 10, 12]) {
     opcoes.push(`<option value="${n}">${n}x</option>`);
   }
@@ -102,7 +98,7 @@ function linha(item, donos) {
   return `<div class="entrada-linha" data-id="${item.id}">
       <div class="entrada-esq">
         <span class="entrada-desc">${escapeHTML(titulo)}</span>
-        <span class="entrada-sub">${escapeHTML(dataHora(item.ocorrida_em || item.criado_em))}${final}${
+        <span class="entrada-sub">${escapeHTML(maiuscula(dataHora(item.ocorrida_em || item.criado_em)))}${final}${
     item.erro_parse ? ' · não consegui ler o valor' : ''
   }</span>
       </div>
@@ -114,9 +110,9 @@ function linha(item, donos) {
         }
         <div class="entrada-acoes">
           ${pilulasDonos(donos)}
-          <input class="entrada-dono-livre" type="text" list="donosEntrada" placeholder="terceiro" aria-label="Quem fez a compra" autocomplete="off">
+          <input class="entrada-dono-livre" type="text" placeholder="Terceiro" aria-label="Quem fez a compra" autocomplete="off">
           <select class="entrada-parcelas" aria-label="Parcelas">${opcoesParcelas()}</select>
-          <input class="entrada-compl" type="text" placeholder="(descrição)" aria-label="Descrição entre parênteses">
+          <input class="entrada-compl" type="text" placeholder="(Descrição)" aria-label="Descrição entre parênteses">
           <button type="button" class="entrada-lancar">Lançar</button>
           <button type="button" class="entrada-ignorar" title="Não é despesa (estorno, teste)">&times;</button>
         </div>
@@ -132,9 +128,7 @@ function render(dados) {
   const corpo = document.getElementById('entradaCorpo');
   if (!corpo) return;
   const itens = dados.itens || [];
-  corpo.innerHTML = itens.length
-    ? listaDonos(dados.donos) + itens.map((i) => linha(i, dados.donos)).join('')
-    : vazio();
+  corpo.innerHTML = itens.length ? itens.map((i) => linha(i, dados.donos)).join('') : vazio();
   saude(dados.resumo);
   atualizarBadge((dados.resumo?.pendentes || 0) + (dados.resumo?.semValor || 0));
 }
