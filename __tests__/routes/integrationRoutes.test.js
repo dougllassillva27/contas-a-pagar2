@@ -210,7 +210,7 @@ describe('Rotas de Integração M2M (integrationRoutes)', () => {
         { id: 1, nome: 'Dodo' },
         { id: 2, nome: 'Vitoria' },
       ]);
-      repo.copyMonth.mockResolvedValue({ copiados: 3, resetados: 1 });
+      repo.copyMonth.mockResolvedValue({ copiados: 3, resetados: 1, pulados: 0 });
 
       const res = await request(app)
         .post('/api/v1/integracao/copiar-mensal')
@@ -221,23 +221,28 @@ describe('Rotas de Integração M2M (integrationRoutes)', () => {
       expect(res.body.success).toBe(true);
       expect(res.body.contexto).toEqual({ mes: 11, ano: 2026 });
       expect(res.body.usuarios).toEqual([
-        { nome: 'Dodo', status: 'copiado', copiados: 3, resetados: 1 },
-        { nome: 'Vitoria', status: 'copiado', copiados: 3, resetados: 1 },
+        { nome: 'Dodo', status: 'copiado', copiados: 3, resetados: 1, pulados: 0 },
+        { nome: 'Vitoria', status: 'copiado', copiados: 3, resetados: 1, pulados: 0 },
       ]);
-      expect(res.body.total).toEqual({ usuarios: 2, copiados: 6, ja_copiado: 0, erros: 0 });
+      expect(res.body.total).toEqual({ usuarios: 2, copiados: 6, ja_copiado: 0, ja_existiam: 0, erros: 0 });
 
       // Sempre do mês corrente para o seguinte
       expect(repo.copyMonth).toHaveBeenCalledWith(1, 10, 2026);
       expect(repo.copyMonth).toHaveBeenCalledWith(2, 10, 2026);
     });
 
-    test('marca ja_copiado e não copia de novo quando o mês destino já tem lançamentos copiáveis', async () => {
+    test('marca ja_copiado quando o copyMonth não insere nada (itens já existiam no destino)', async () => {
       repo.getTodosUsuarios.mockResolvedValue([
         { id: 1, nome: 'Dodo' },
         { id: 2, nome: 'Vitoria' },
       ]);
-      repo.temLancamentosCopiaveis.mockImplementation(async (id) => id === 1);
-      repo.copyMonth.mockResolvedValue({ copiados: 3, resetados: 0 });
+      // Usuário 1: nada novo, 16 itens já existiam (ex.: linhas criadas pelo sync).
+      // Usuário 2: copiou de verdade.
+      repo.copyMonth.mockImplementation(async (id) =>
+        id === 1
+          ? { copiados: 0, resetados: 0, pulados: 16 }
+          : { copiados: 3, resetados: 0, pulados: 2 }
+      );
 
       const res = await request(app)
         .post('/api/v1/integracao/copiar-mensal')
@@ -245,18 +250,16 @@ describe('Rotas de Integração M2M (integrationRoutes)', () => {
         .send({});
 
       expect(res.status).toBe(200);
-      expect(repo.temLancamentosCopiaveis).toHaveBeenCalledWith(1, 11, 2026);
-      expect(repo.temLancamentosCopiaveis).toHaveBeenCalledWith(2, 11, 2026);
+
+      // A trava por usuário não existe mais: os dois foram processados.
+      expect(repo.temLancamentosCopiaveis).not.toHaveBeenCalled();
+      expect(repo.copyMonth).toHaveBeenCalledTimes(2);
 
       expect(res.body.usuarios).toEqual([
-        { nome: 'Dodo', status: 'ja_copiado', copiados: 0, resetados: 0 },
-        { nome: 'Vitoria', status: 'copiado', copiados: 3, resetados: 0 },
+        { nome: 'Dodo', status: 'ja_copiado', copiados: 0, resetados: 0, pulados: 16 },
+        { nome: 'Vitoria', status: 'copiado', copiados: 3, resetados: 0, pulados: 2 },
       ]);
-      expect(res.body.total).toEqual({ usuarios: 2, copiados: 3, ja_copiado: 1, erros: 0 });
-
-      // Só o usuário 2 é efetivamente copiado
-      expect(repo.copyMonth).toHaveBeenCalledTimes(1);
-      expect(repo.copyMonth).toHaveBeenCalledWith(2, 10, 2026);
+      expect(res.body.total).toEqual({ usuarios: 2, copiados: 3, ja_copiado: 1, ja_existiam: 18, erros: 0 });
     });
 
     test('registra erro por usuário sem interromper os demais', async () => {
@@ -264,10 +267,9 @@ describe('Rotas de Integração M2M (integrationRoutes)', () => {
         { id: 1, nome: 'Dodo' },
         { id: 2, nome: 'Vitoria' },
       ]);
-      repo.temLancamentosCopiaveis.mockResolvedValue(false);
       repo.copyMonth
         .mockRejectedValueOnce(new Error('deadlock detected'))
-        .mockResolvedValueOnce({ copiados: 2, resetados: 0 });
+        .mockResolvedValueOnce({ copiados: 2, resetados: 0, pulados: 0 });
 
       const res = await request(app)
         .post('/api/v1/integracao/copiar-mensal')
@@ -287,8 +289,9 @@ describe('Rotas de Integração M2M (integrationRoutes)', () => {
         status: 'copiado',
         copiados: 2,
         resetados: 0,
+        pulados: 0,
       });
-      expect(res.body.total).toEqual({ usuarios: 2, copiados: 2, ja_copiado: 0, erros: 1 });
+      expect(res.body.total).toEqual({ usuarios: 2, copiados: 2, ja_copiado: 0, ja_existiam: 0, erros: 1 });
     });
 
     test('não dispara mais notificação Telegram no endpoint (quem notifica é o timer)', async () => {

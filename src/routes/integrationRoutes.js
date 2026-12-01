@@ -1,6 +1,6 @@
 // ==============================================================================
 // 🔌 INTEGRAÇÃO ANDROID (API)
-// Extraído de app.js — sem alteração de lógica
+// Extraído de app.js - sem alteração de lógica
 // ==============================================================================
 
 const express = require('express');
@@ -60,7 +60,7 @@ module.exports = function (repo, apiAuth) {
       // Decide tipo no banco:
       // - "fixa" => FIXA
       // - qualquer outro => CARTAO (PARCELADO NÃO é mais gerado: ele não aparece
-      //   em nenhuma tela — ver __tests__/routes/integrationRoutes.test.js e a
+      //   em nenhuma tela - ver __tests__/routes/integrationRoutes.test.js e a
       //   decisão de 09/10/2026. O marcador de parcelada é `totalParcelas`.)
       const tipoNorm = normalizarTipoIntegracao(tipo);
       const isFixa = tipoNorm === 'fixa';
@@ -134,7 +134,7 @@ module.exports = function (repo, apiAuth) {
   });
 
   // ============================================================================
-  // GET /api/v1/integracao/lancamentos — Busca por filtros via API
+  // GET /api/v1/integracao/lancamentos - Busca por filtros via API
   // ============================================================================
   router.get('/api/v1/integracao/lancamentos', integracaoLimiter, apiAuth, async (req, res) => {
     try {
@@ -171,7 +171,7 @@ module.exports = function (repo, apiAuth) {
   });
 
   // ============================================================================
-  // PUT /api/v1/integracao/lancamentos/:id — Atualização parcial via API
+  // PUT /api/v1/integracao/lancamentos/:id - Atualização parcial via API
   // ============================================================================
   router.put('/api/v1/integracao/lancamentos/:id', integracaoLimiter, apiAuth, async (req, res) => {
     try {
@@ -249,7 +249,7 @@ module.exports = function (repo, apiAuth) {
   });
 
   // ============================================================================
-  // DELETE /api/v1/integracao/lancamentos/:id — Remoção via API
+  // DELETE /api/v1/integracao/lancamentos/:id - Remoção via API
   // ============================================================================
   router.delete('/api/v1/integracao/lancamentos/:id', integracaoLimiter, apiAuth, async (req, res) => {
     try {
@@ -307,7 +307,7 @@ module.exports = function (repo, apiAuth) {
       const mesReferencia = dataBrasilia.getMonth() + 1;
       const anoReferencia = dataBrasilia.getFullYear();
 
-      // 2. Mês DESTINO (é para onde o copyMonth grava) — base da trava de idempotência
+      // 2. Mês DESTINO (é para onde o copyMonth grava) - base da trava de idempotência
       let mesDestino = mesReferencia + 1;
       let anoDestino = anoReferencia;
       if (mesDestino > 12) {
@@ -319,22 +319,25 @@ module.exports = function (repo, apiAuth) {
       const usuarios = await repo.getTodosUsuarios();
 
       const resultados = [];
-      const total = { usuarios: usuarios.length, copiados: 0, ja_copiado: 0, erros: 0 };
+      const total = { usuarios: usuarios.length, copiados: 0, ja_copiado: 0, ja_existiam: 0, erros: 0 };
 
       for (const user of usuarios) {
         try {
-          // Trava de idempotência: rodar 2x não pode duplicar o mês destino
-          const jaCopiado = await repo.temLancamentosCopiaveis(user.id, mesDestino, anoDestino);
-          if (jaCopiado) {
-            console.log(`[API-AUTO-COPY] ⏭️  ${user.nome}: mês ${mesDestino}/${anoDestino} já copiado`);
-            resultados.push({ nome: user.nome, status: 'ja_copiado', copiados: 0, resetados: 0 });
-            total.ja_copiado++;
-            continue;
-          }
+          // Idempotência: o copyMonth checa item a item no mês destino e insere só o
+          // que falta. Assim uma linha já existente lá (inclusive a que o motor de
+          // sincronização do domicílio criou) não bloqueia mais o usuário inteiro.
+          const { copiados = 0, resetados = 0, pulados = 0 } =
+            (await repo.copyMonth(user.id, mesReferencia, anoReferencia)) || {};
 
-          const { copiados = 0, resetados = 0 } = (await repo.copyMonth(user.id, mesReferencia, anoReferencia)) || {};
-          resultados.push({ nome: user.nome, status: 'copiado', copiados, resetados });
-          total.copiados += copiados;
+          if (copiados > 0) {
+            resultados.push({ nome: user.nome, status: 'copiado', copiados, resetados, pulados });
+            total.copiados += copiados;
+          } else {
+            console.log(`[API-AUTO-COPY] ⏭️  ${user.nome}: nada novo em ${mesDestino}/${anoDestino} (${pulados} itens já existiam)`);
+            resultados.push({ nome: user.nome, status: 'ja_copiado', copiados: 0, resetados: 0, pulados });
+            total.ja_copiado++;
+          }
+          total.ja_existiam += pulados;
         } catch (err) {
           console.error(`[API-AUTO-COPY] ❌ ${user.nome}:`, err.message);
           resultados.push({ nome: user.nome, status: 'erro', copiados: 0, resetados: 0, error: err.message });
@@ -343,7 +346,7 @@ module.exports = function (repo, apiAuth) {
       }
 
       console.log(
-        `[API-AUTO-COPY] Destino ${mesDestino}/${anoDestino} — copiados: ${total.copiados}, ja_copiado: ${total.ja_copiado}, erros: ${total.erros}`
+        `[API-AUTO-COPY] Destino ${mesDestino}/${anoDestino} - copiados: ${total.copiados}, ja_copiado: ${total.ja_copiado}, ja_existiam: ${total.ja_existiam}, erros: ${total.erros}`
       );
 
       return res.json({

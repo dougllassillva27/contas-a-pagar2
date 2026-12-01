@@ -39,19 +39,19 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 
 ### 🧑‍💻 Gestão de Identidade & Acesso
 
-- **Sign Up Autônomo** — rota `/signup` funcional para criação de novos usuários sem intervenção manual no banco de dados.
-- **Login Seguro** — senhas protegidas com `bcrypt` usando 10 rounds.
-- **Sessão Persistente** — autenticação com tokens seguros para manter o usuário conectado com controle de expiração.
-- **Isolamento Multiusuário** — filtro rigoroso por `UsuarioId` em repositories, rotas e consultas para evitar vazamento de dados entre contas.
+- **Sign Up Autônomo** - rota `/signup` funcional para criação de novos usuários sem intervenção manual no banco de dados.
+- **Login Seguro** - senhas protegidas com `bcrypt` usando 10 rounds.
+- **Sessão Persistente** - autenticação com tokens seguros para manter o usuário conectado com controle de expiração.
+- **Isolamento Multiusuário** - filtro rigoroso por `UsuarioId` em repositories, rotas e consultas para evitar vazamento de dados entre contas.
 
 ---
 
 ### 🧭 Onboarding & Setup Guiado
 
-- **Wizard de Boas-vindas** — modal multi-step automático para novos usuários.
-- **Setup Inicial Rápido** — configuração de parceiro principal e regras de divisão "Casa" em poucos passos.
-- **Progresso Persistente** — controle do onboarding via flag `onboarding_completed` no banco de dados.
-- **Experiência SaaS** — reduz fricção de entrada e elimina configuração manual para novos usuários.
+- **Wizard de Boas-vindas** - modal multi-step automático para novos usuários.
+- **Setup Inicial Rápido** - configuração de parceiro principal e regras de divisão "Casa" em poucos passos.
+- **Progresso Persistente** - controle do onboarding via flag `onboarding_completed` no banco de dados.
+- **Experiência SaaS** - reduz fricção de entrada e elimina configuração manual para novos usuários.
 
 ---
 
@@ -87,59 +87,59 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 
 ### 🌐 Portal de Terceiros (Acesso Público)
 
-- **URL Inteligente e Direta** — cada terceiro acessa suas próprias contas via link único já contextualizado com o mês e ano ativos (ex: `/contas/1/Mae?month=3&year=2026`).
-- **Isolamento de Dados** — garante que terceiros com o mesmo nome em contas de usuários diferentes não tenham seus dados misturados.
-- **Sem necessidade de login** — acesso 100% público e _read-only_ (somente leitura) para o cliente final.
-- **Navegação Histórica** — botões Anterior / Próximo para consultar faturas passadas.
-- **Compartilhamento Descomplicado** — links gerados pelo administrador via tela de gestão de terceiros (com atalho direto de envio pro WhatsApp) ou menu de contexto.
-- **Privacidade e SEO** — meta tags `noindex, nofollow` impedem indexação por buscadores (Google, Bing).
-- **Mobile-first** — interface totalmente responsiva com design dark mode imersivo.
+- **URL Inteligente e Direta** - cada terceiro acessa suas próprias contas via link único já contextualizado com o mês e ano ativos (ex: `/contas/1/Mae?month=3&year=2026`).
+- **Isolamento de Dados** - garante que terceiros com o mesmo nome em contas de usuários diferentes não tenham seus dados misturados.
+- **Sem necessidade de login** - acesso 100% público e _read-only_ (somente leitura) para o cliente final.
+- **Navegação Histórica** - botões Anterior / Próximo para consultar faturas passadas.
+- **Compartilhamento Descomplicado** - links gerados pelo administrador via tela de gestão de terceiros (com atalho direto de envio pro WhatsApp) ou menu de contexto.
+- **Privacidade e SEO** - meta tags `noindex, nofollow` impedem indexação por buscadores (Google, Bing).
+- **Mobile-first** - interface totalmente responsiva com design dark mode imersivo.
 
 ---
 
 ### 🤖 Bot do Telegram
 
-- **Lançamentos via chat** — registre contas direto pelo Telegram
-- **Conversa interativa** — o bot pergunta campo por campo
-- **Botões inline** — selecione usuário e tipo com um toque
-- **UX Minimalista** — Respostas consolidadas na mesma linha (in-place) mantendo o histórico de chat super limpo.
-- **Lançamento em Lote (Bulk)** — Permite inserir múltiplos nomes separados por vírgula na etapa de terceiros para lançamentos simultâneos.
-- **Segurança** — restrito ao seu Chat ID
+- **Lançamentos via chat** - registre contas direto pelo Telegram
+- **Conversa interativa** - o bot pergunta campo por campo
+- **Botões inline** - selecione usuário e tipo com um toque
+- **UX Minimalista** - Respostas consolidadas na mesma linha (in-place) mantendo o histórico de chat super limpo.
+- **Lançamento em Lote (Bulk)** - Permite inserir múltiplos nomes separados por vírgula na etapa de terceiros para lançamentos simultâneos.
+- **Segurança** - restrito ao seu Chat ID
 - Documentação completa em `botTelegram/README.md`
 
 ---
 
 ### ⚡ Widget Lançamentos (Desktop)
 
-- **Atalho Global Configurável** — pressione `Ctrl+Alt+N` (ou qualquer combinação personalizada) para abrir o formulário instantaneamente, sem abrir o navegador.
-- **Lançamento Rápido** — campos Descrição, Valor, Tipo (Fixa / Única / Parcelada), Parcelas e Terceiro com validação inline e feedback visual imediato.
-- **Tray Icon Persistente** — widget vive na bandeja do Windows com menu: Abrir, Configurações e Sair.
-- **Tela de Configurações Premium** — capturador dinâmico de atalhos e toggle nativo de inicialização automática com o Windows (autostart via Registry).
-- **Persistência Segura** — configurações gravadas no `AppData` do usuário (`userData`), sem erros de permissão em `Program Files`.
-- **Motor de Logs Fatais** — captura de `uncaughtException` e `unhandledRejection` com gravação em `Log_erros.txt` e notificação nativa via dialog do sistema operacional.
-- **Segurança Electron** — `contextIsolation`, `sandbox`, `nodeIntegration: false` e `contextBridge` restrito em todas as janelas.
-- **Arquitetura Anti-Flicker** — técnica de opacidade zero na abertura e Auto-Sizing Absoluto via IPC para eliminar tremidas visuais no DWM do Windows.
+- **Atalho Global Configurável** - pressione `Ctrl+Alt+N` (ou qualquer combinação personalizada) para abrir o formulário instantaneamente, sem abrir o navegador.
+- **Lançamento Rápido** - campos Descrição, Valor, Tipo (Fixa / Única / Parcelada), Parcelas e Terceiro com validação inline e feedback visual imediato.
+- **Tray Icon Persistente** - widget vive na bandeja do Windows com menu: Abrir, Configurações e Sair.
+- **Tela de Configurações Premium** - capturador dinâmico de atalhos e toggle nativo de inicialização automática com o Windows (autostart via Registry).
+- **Persistência Segura** - configurações gravadas no `AppData` do usuário (`userData`), sem erros de permissão em `Program Files`.
+- **Motor de Logs Fatais** - captura de `uncaughtException` e `unhandledRejection` com gravação em `Log_erros.txt` e notificação nativa via dialog do sistema operacional.
+- **Segurança Electron** - `contextIsolation`, `sandbox`, `nodeIntegration: false` e `contextBridge` restrito em todas as janelas.
+- **Arquitetura Anti-Flicker** - técnica de opacidade zero na abertura e Auto-Sizing Absoluto via IPC para eliminar tremidas visuais no DWM do Windows.
 - Documentação completa em `widgetLancamentos/README.md`
 
 ---
 
 ### 💡 Módulo de Estimativa de Luz
 
-- **Microsserviço Integrado** — calcula e acompanha o consumo mensal de energia elétrica.
-- **Precisão Real** — utiliza tarifas exatas da distribuidora (TUSD + TE + Iluminação Pública) com precisão de centavos.
-- **KISS (Keep It Simple, Stupid)** — interface minimalista focada apenas nos dados essenciais: leitura anterior e atual.
-- **Reutilização Inteligente** — permite puxar a última leitura com um clique para iniciar um novo mês.
-- **Segurança** — rotas de API protegidas nativamente por validação de API Key.
+- **Microsserviço Integrado** - calcula e acompanha o consumo mensal de energia elétrica.
+- **Precisão Real** - utiliza tarifas exatas da distribuidora (TUSD + TE + Iluminação Pública) com precisão de centavos.
+- **KISS (Keep It Simple, Stupid)** - interface minimalista focada apenas nos dados essenciais: leitura anterior e atual.
+- **Reutilização Inteligente** - permite puxar a última leitura com um clique para iniciar um novo mês.
+- **Segurança** - rotas de API protegidas nativamente por validação de API Key.
 - Documentação completa em `calcularLuz/README.md`
 
 ---
 
 ### 🕒 Módulo Data/Hora de Brasília
 
-- **Microsserviço Independente** — consulta a World Time API via RapidAPI para obter o horário exato de Brasília.
-- **Fuso Horário Blindado** — imune ao fuso horário do servidor em nuvem (Render roda em UTC), processando os dados através de string parsing para garantir a hora exata (UTC-3).
-- **Suporte Multiformato (API REST)** — acessando `/dataHora` pelo navegador exibe uma interface HTML minimalista. Suporta _content negotiation_ para retornar dados estruturados em JSON, ou diretamente via endpoint `/dataHora/json` para integrações de backend/Postman.
-- **Acesso Livre** — rota pública sem necessidade de autenticação no sistema.
+- **Microsserviço Independente** - consulta a World Time API via RapidAPI para obter o horário exato de Brasília.
+- **Fuso Horário Blindado** - imune ao fuso horário do servidor em nuvem (Render roda em UTC), processando os dados através de string parsing para garantir a hora exata (UTC-3).
+- **Suporte Multiformato (API REST)** - acessando `/dataHora` pelo navegador exibe uma interface HTML minimalista. Suporta _content negotiation_ para retornar dados estruturados em JSON, ou diretamente via endpoint `/dataHora/json` para integrações de backend/Postman.
+- **Acesso Livre** - rota pública sem necessidade de autenticação no sistema.
 
 ---
 
@@ -311,6 +311,14 @@ Focando em agilidade e ergonomia para quem utiliza o sistema pelo computador, o 
 > request caía no CSRF global → **403**, sem cópia (incidente de 30/09/2026). A automação
 > oficial agora é o timer systemd na VPS (`contas-copiar-mensal.timer`, script
 > `scripts/copiar-contas-mensal.sh`). O texto abaixo fica apenas como referência histórica.
+
+**Como a automação oficial se comporta hoje:** no último dia do mês, às 22:00, o timer chama o
+endpoint; cada usuário passa pelo `copyMonth`, que é **idempotente item a item** - insere no mês
+seguinte só o lançamento que ainda não existe lá (chave: descrição + tipo + terceiro + parcela) e
+conta o resto como `pulados`. Consequência prática: clicar em "Copiar Contas" de novo, ou o timer
+rodar depois de alguém já ter aberto o mês seguinte, não duplica nada e não perde mais a cópia
+inteira por causa de uma linha só. O script avisa no grupo do WhatsApp (marcando o Douglas) e no
+Discord `#avisos` com o total copiado, os pulados e o status de cada usuário.
 
 O sistema possui um endpoint de automação que realiza a cópia das contas e dispara rotinas de sincronização de usuários de forma automática e gratuita via **Google Apps Script**.
 
@@ -694,7 +702,7 @@ A aplicação possui uma suíte de testes robusta contendo **409 testes automati
 - **Integração M2M**: Testes fim-a-ponta na API Android e endpoints de _webhook_ do Telegram.
 - **UI & DOM**: Validações anti-duplo-clique e injeção do `DOMParser` testadas em ambiente `jsdom`.
 - **Memory Leaks**: Mocks dedicados de _Fetch API_ e instâncias assíncronas de Rede (Telegram) para garantir encerramento gracioso (sem _Open Handles_).
-- **Widget Desktop**: Cliente HTTP do widget com mock completo do axios — validação de payload, erros de rede, autenticação e healthcheck (9 testes, 100% passando).
+- **Widget Desktop**: Cliente HTTP do widget com mock completo do axios - validação de payload, erros de rede, autenticação e healthcheck (9 testes, 100% passando).
 
 **Para executar a suíte localmente:**
 
@@ -732,14 +740,14 @@ npm run build:widget
 ## 🔒 Segurança
 
 - **Senhas hashadas** com `bcrypt` usando 10 rounds (nunca armazenadas em texto puro).
-- **Proteção contra brute-force** — delay configurável em tentativas de login.
+- **Proteção contra brute-force** - delay configurável em tentativas de login.
 - **Autenticação de sessão** para rotas web (`express-session`).
 - **Cadastro controlado** via `/signup`, com persistência segura de credenciais.
 - **Autenticação por token** para API Android (`API_TOKEN`).
-- **Bot restrito por Chat ID** — Telegram aceita apenas mensagens do dono.
-- **Webhook com secret** — URL protegida contra payloads falsos.
-- **Async error handling** — wrapper `asyncHandler` captura exceções em rotas.
-- **Isolamento de tenant lógico** — filtros por `UsuarioId` em rotas e repositories para evitar cruzamento de dados.
+- **Bot restrito por Chat ID** - Telegram aceita apenas mensagens do dono.
+- **Webhook com secret** - URL protegida contra payloads falsos.
+- **Async error handling** - wrapper `asyncHandler` captura exceções em rotas.
+- **Isolamento de tenant lógico** - filtros por `UsuarioId` em rotas e repositories para evitar cruzamento de dados.
 
 ---
 
@@ -768,5 +776,5 @@ npm run build:widget
 
 ## 📄 Licença
 
-ISC — Desenvolvido por Douglas Silva.
+ISC - Desenvolvido por Douglas Silva.
 💸

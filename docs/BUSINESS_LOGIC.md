@@ -352,9 +352,18 @@ Regras:
 `POST /api/v1/integracao/copiar-mensal` (autenticado via `apiAuth`)
 
 - Calcula mês/ano de referência pelo fuso de Brasília (UTC-3) e o mês DESTINO (seguinte).
-- Itera todos os usuários; para cada um, se o mês destino já possui lançamentos copiáveis
-  (`temLancamentosCopiaveis`), pula com status `ja_copiado` (idempotência — rodar 2x não duplica).
-- Caso contrário executa `copyMonth()`, que retorna `{ copiados, resetados }` (INSERTs reais).
+- Itera todos os usuários; para cada um executa `copyMonth()`, que é idempotente **item a item**:
+  antes de inserir cada lançamento no mês DESTINO ele checa `NOT EXISTS` com a chave
+  (`Descricao`, `Tipo`, `NomeTerceiro`, `ParcelaAtual`). O que já existe lá é pulado, o resto entra.
+  Assim rodar 2x não duplica e uma linha que o motor de sincronização do domicílio criou no mês
+  destino (ex.: "Cartão Douglas", "Casa" com `DataCriacao = 1970-01-01`) não bloqueia mais o usuário
+  inteiro - antes `temLancamentosCopiaveis` marcava o usuário todo como `ja_copiado` por causa de uma
+  única linha existente.
+- `copyMonth()` retorna `{ copiados, resetados, pulados }` (INSERTs reais, contas Casa resetadas e
+  itens que já existiam no destino). O endpoint responde `status: 'copiado'` quando `copiados > 0` e
+  `ja_copiado` quando não houve nada novo, com `pulados` no resumo de cada usuário.
+- `temLancamentosCopiaveis` continua exportada como consulta de diagnóstico (mesmo critério de
+  "lançamento copiável"), mas não é mais a trava da rota.
 - Não envia mais notificação: quem dispara (timer systemd da VPS) notifica WhatsApp/Discord.
 - Rota isenta de CSRF (M2M via `x-api-key`); um middleware de normalização colapsa
   `//api/...` → `/api/...` (causa raiz do 403 de 30/09 no Apps Script).

@@ -504,7 +504,62 @@ describe('copyMonth — retorno { copiados, resetados }', () => {
 
     const resultado = await lancamentoRepo.copyMonth(1, 10, 2026);
 
-    expect(resultado).toEqual({ copiados: 2, resetados: 1 });
+    expect(resultado).toEqual({ copiados: 2, resetados: 1, pulados: 0 });
+  });
+
+  test('pula o que já existe no mês destino e só conta como resetada a Casa inserida', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({
+        // SELECT - itens do mês de origem
+        rows: [
+          {
+            descricao: 'Cartão Douglas',
+            valor: 598.73,
+            tipo: 'FIXA',
+            categoria: null,
+            parcelaatual: null,
+            totalparcelas: null,
+            datavencimento: new Date(2026, 10, 10),
+            nometerceiro: null,
+            ordem: 1,
+            datacriacao: new Date(),
+          },
+          {
+            descricao: 'Casa',
+            valor: 477.94,
+            tipo: 'FIXA',
+            categoria: 'casa',
+            parcelaatual: null,
+            totalparcelas: null,
+            datavencimento: new Date(2026, 10, 10),
+            nometerceiro: null,
+            ordem: 2,
+            datacriacao: new Date(),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ divisao_casa_minimo: 750 }] }) // configuracoes
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 0 }) // INSERT 1: a linha do sync já estava lá
+      .mockResolvedValueOnce({ rowCount: 1 }) // INSERT 2: Casa entrou
+      .mockResolvedValueOnce({}); // COMMIT
+
+    const resultado = await lancamentoRepo.copyMonth(2, 11, 2026);
+
+    // A linha que já existia no destino é pulada, não duplicada nem sobrescrita.
+    expect(resultado).toEqual({ copiados: 1, resetados: 1, pulados: 1 });
+
+    const inserts = mockClient.query.mock.calls.filter(
+      (call) => typeof call[0] === 'string' && call[0].includes('INSERT INTO Lancamentos')
+    );
+    expect(inserts).toHaveLength(2);
+    // A idempotência é feita no próprio INSERT, comparando a chave com o destino.
+    expect(inserts[0][0]).toContain('WHERE NOT EXISTS');
+    expect(inserts[0][0]).toContain('NomeTerceiro IS NOT DISTINCT FROM');
+    expect(inserts[0][0]).toContain('ParcelaAtual IS NOT DISTINCT FROM');
+    // Params do INSERT: o mês destino vai em $13/$14 e a chave usa os mesmos valores.
+    expect(inserts[0][1][12]).toBe(12); // MesVencimento destino
+    expect(inserts[0][1][13]).toBe(2026); // AnoVencimento destino
   });
 
   test('retorna zeros quando não há itens no mês de origem', async () => {
@@ -512,7 +567,7 @@ describe('copyMonth — retorno { copiados, resetados }', () => {
 
     const resultado = await lancamentoRepo.copyMonth(1, 10, 2026);
 
-    expect(resultado).toEqual({ copiados: 0, resetados: 0 });
+    expect(resultado).toEqual({ copiados: 0, resetados: 0, pulados: 0 });
   });
 });
 

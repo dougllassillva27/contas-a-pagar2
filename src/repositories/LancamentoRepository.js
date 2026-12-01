@@ -1,5 +1,5 @@
 // ==============================================================================
-// LancamentoRepository — Todas as queries e CRUD de Lançamentos
+// LancamentoRepository - Todas as queries e CRUD de Lançamentos
 // ==============================================================================
 
 const db = require('../config/db');
@@ -9,7 +9,7 @@ const cache = require('../helpers/cacheHelpers');
 // ==============================================================================
 // Critério único de "lançamento copiável" pelo copiar-mensal.
 // Usado pelo SELECT do copyMonth E pela trava de idempotência
-// (temLancamentosCopiaveis) — mantém os dois em sincronia.
+// (temLancamentosCopiaveis) - mantém os dois em sincronia.
 // ==============================================================================
 const TIPOS_COPIAVEIS = [TIPO.FIXA, TIPO.RENDA, TIPO.TERCEIRO];
 const SQL_LANCAMENTOS_COPIAVEIS =
@@ -154,7 +154,7 @@ async function getDashboardDataModular(userId, month, year, userName) {
       return result.rows;
     };
 
-    // ✅ Fase 2.5: Merge aux queries via CTE — 4 queries → 1 conexão
+    // ✅ Fase 2.5: Merge aux queries via CTE - 4 queries → 1 conexão
     const getAuxQueries = async () => {
       const query = `
         WITH mes_fechado AS (
@@ -219,7 +219,7 @@ async function getDashboardDataModular(userId, month, year, userName) {
       return { mesFechado, faturaManual, ordemCards, anotacaoGlobal, anotacaoMensal };
     };
 
-    // Executa queries em paralelo — agora 7 conexões em vez de 11
+    // Executa queries em paralelo - agora 7 conexões em vez de 11
     const queries = [
       ['1/7 getDashboardTotais', () => getDashboardTotais(userId, month, year)],
       ['2/7 getLancamentosFixaECartao (merged)', getLancamentosFixaECartao],
@@ -363,7 +363,7 @@ async function getDistinctTerceiros(userId) {
 }
 
 // ✅ OBS-20260601-03: Query leve para resumo de terceiros (grid do dashboard)
-// Evita a CTE pesada do getDashboardDataBatched — usada apenas para atualização pós-divisão
+// Evita a CTE pesada do getDashboardDataBatched - usada apenas para atualização pós-divisão
 async function getResumoTerceirosGrid(userId, month, year) {
   const { startDate, endDate } = getMesRange(month, year);
   const query = `
@@ -422,7 +422,7 @@ async function addLancamento(userId, dados) {
 }
 
 // ==============================================================================
-// addLancamentoComId — mesma inserção do addLancamento, mas devolvendo o Id.
+// addLancamentoComId - mesma inserção do addLancamento, mas devolvendo o Id.
 // Existe para a confirmação de compra capturada conseguir amarrar
 // compras_capturadas.lancamento_id sem um SELECT por valor/descrição (corrida).
 // Não substitui addLancamento: o caminho antigo é usado por vários fluxos e não
@@ -465,7 +465,7 @@ async function addLancamentoComId(userId, dados) {
 }
 
 // ==============================================================================
-// ✅ NOVO: Lançamento em massa (bulk) — transação segura
+// ✅ NOVO: Lançamento em massa (bulk) - transação segura
 // ==============================================================================
 async function addLancamentosBulk(userId, dadosBase, terceiros) {
   const client = await db.getClient();
@@ -601,7 +601,7 @@ async function reorderLancamentos(userId, itens) {
   try {
     await client.query('BEGIN');
 
-    // Bulk UPDATE via UNNEST — 1 query em vez de N
+    // Bulk UPDATE via UNNEST - 1 query em vez de N
     const ids = itens.map(i => i.id);
     const ordens = itens.map((_, i) => i);
     const userIds = itens.map(() => userId);
@@ -627,7 +627,7 @@ async function getLancamento(userId, id) {
 }
 
 // ==============================================================================
-// Busca por filtros — API de integração (GET /lancamentos)
+// Busca por filtros - API de integração (GET /lancamentos)
 // ==============================================================================
 async function getLancamentosPorFiltro(userId, filtros = {}) {
   const conditions = ['UsuarioId = $1'];
@@ -783,7 +783,7 @@ async function copyMonth(userId, currentMonth, currentYear) {
     const itemsToCopy = res.rows;
     if (itemsToCopy.length === 0) {
       console.log('[copyMonth] ⚠️ Nenhum item encontrado para copiar');
-      return { copiados: 0, resetados: 0 };
+      return { copiados: 0, resetados: 0, pulados: 0 };
     }
 
     console.log(`[copyMonth] �� Iniciando cópia: ${itemsToCopy.length} itens encontrados`);
@@ -809,6 +809,7 @@ async function copyMonth(userId, currentMonth, currentYear) {
     let contagemResetados = 0;
     let contagemNormais = 0;
     let contagemCopiados = 0; // ✅ INSERTs realmente efetivados
+    let contagemPulados = 0;  // ✅ itens que já existiam no mês destino
 
     for (const item of itemsToCopy) {
       let novoParcelaAtual = item.parcelaatual;
@@ -825,6 +826,7 @@ async function copyMonth(userId, currentMonth, currentYear) {
       // ✅ FIX: Resetar valor de contas "Casa" para o mínimo configurado
       // Detecta tanto contas Fixas quanto Terceiros com descrição "Casa"
       let novoValor = item.valor;
+      let resetouEsteItem = false;
       const descricaoOriginal = item.descricao || '';
       const descricaoBase = descricaoOriginal.split(' - ')[0].trim();
 
@@ -834,13 +836,13 @@ async function copyMonth(userId, currentMonth, currentYear) {
       const ehContaCasa = categoriaEhCasa || descricaoEhCasa;
 
       if (ehContaCasa) {
-        console.log(`[copyMonth] �� RESETANDO conta Casa:`);
+        console.log(`[copyMonth] 🔄 RESETANDO conta Casa:`);
         console.log(`   ├─ Descrição: "${descricaoOriginal}"`);
         console.log(`   ├─ Tipo: ${item.tipo} | Categoria: ${item.categoria}`);
         console.log(`   ├─ Valor original: R$ ${parseFloat(item.valor).toFixed(2)}`);
         console.log(`   └─ Novo valor: R$ ${valorMinimoCasa.toFixed(2)}`);
         novoValor = valorMinimoCasa;
-        contagemResetados++;
+        resetouEsteItem = true;
       } else {
         contagemNormais++;
       }
@@ -848,11 +850,27 @@ async function copyMonth(userId, currentMonth, currentYear) {
       // Garante que a cópia herde a data de criação original
       const dataCriacaoOriginal = item.datacriacao ? new Date(item.datacriacao) : new Date();
 
-      await client.query(
+      // ✅ Idempotência item a item: o mês destino pode já ter esta linha (regra de
+      // sincronização do domicílio, tentativa anterior, digitação manual). O INSERT
+      // só acontece se a chave (Descricao, Tipo, NomeTerceiro, ParcelaAtual) ainda
+      // não existir lá - rodar 2x não duplica e uma linha do sync não bloqueia o
+      // usuário inteiro (era o que acontecia com a trava por usuário).
+      const insertRes = await client.query(
         `INSERT INTO Lancamentos
            (UsuarioId, Descricao, Valor, Tipo, Categoria, Status, DataVencimento,
             ParcelaAtual, TotalParcelas, NomeTerceiro, Ordem, DataCriacao, MesVencimento, AnoVencimento)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+         SELECT $1::integer, $2::text, $3::numeric, $4::text, $5::text, $6::text, $7::date,
+                $8::integer, $9::integer, $10::text, $11::integer, $12::timestamptz, $13::integer, $14::integer
+          WHERE NOT EXISTS (
+            SELECT 1 FROM Lancamentos
+             WHERE UsuarioId = $1::integer
+               AND MesVencimento = $13::integer
+               AND AnoVencimento = $14::integer
+               AND Descricao = $2::text
+               AND Tipo = $4::text
+               AND NomeTerceiro IS NOT DISTINCT FROM $10::text
+               AND ParcelaAtual IS NOT DISTINCT FROM $8::integer
+          )`,
         [
           userId,
           item.descricao,
@@ -870,7 +888,14 @@ async function copyMonth(userId, currentMonth, currentYear) {
           nextYear,
         ]
       );
+
+      if (insertRes && insertRes.rowCount === 0) {
+        contagemPulados++;
+        continue;
+      }
+
       contagemCopiados++;
+      if (resetouEsteItem) contagemResetados++;
     }
 
     await client.query('COMMIT');
@@ -878,9 +903,10 @@ async function copyMonth(userId, currentMonth, currentYear) {
     console.log(`[copyMonth] ✅ Cópia concluída:`);
     console.log(`   ├─ Total processado: ${itemsToCopy.length} itens`);
     console.log(`   ├─ Contas Casa resetadas: ${contagemResetados}`);
-    console.log(`   └─ Contas normais copiadas: ${contagemNormais}`);
+    console.log(`   ├─ Contas normais copiadas: ${contagemNormais}`);
+    console.log(`   └─ Já existiam no destino (pulados): ${contagemPulados}`);
 
-    return { copiados: contagemCopiados, resetados: contagemResetados };
+    return { copiados: contagemCopiados, resetados: contagemResetados, pulados: contagemPulados };
 
   } catch (err) {
     await client.query('ROLLBACK');
@@ -892,9 +918,11 @@ async function copyMonth(userId, currentMonth, currentYear) {
 }
 
 // ==============================================================================
-// ✅ Trava de idempotência do copiar-mensal.
-// Retorna true se o mês/ano informado (destino da cópia) já possui
-// lançamentos copiáveis — mesmo critério usado pelo SELECT do copyMonth.
+// ✅ Consulta de "o mês destino já tem lançamentos copiáveis?"
+// Diagnóstico/manual: NÃO é mais a trava da rota copiar-mensal (ela passou a ser
+// item a item dentro do copyMonth, para que uma linha já existente no destino não
+// bloqueie o usuário inteiro). Mantida por ser o critério único exposto de
+// "lançamento copiável" e por ter teste próprio.
 // ==============================================================================
 async function temLancamentosCopiaveis(userId, month, year) {
   const result = await db.query(
@@ -911,7 +939,7 @@ async function temLancamentosCopiaveis(userId, month, year) {
 }
 
 // ==============================================================================
-// Portal de Terceiros — consulta pública por nome do terceiro
+// Portal de Terceiros - consulta pública por nome do terceiro
 // ==============================================================================
 async function getLancamentosTerceiro(userId, nome, month, year) {
   const query = `
@@ -1047,7 +1075,7 @@ async function findAndUpdateOrCreateContaFixa(userId, nomeConta, valor, month, y
 }
 
 // ==============================================================================
-// ✅ Batch UPSERT para divisões — Transação única com UNNEST
+// ✅ Batch UPSERT para divisões - Transação única com UNNEST
 // ==============================================================================
 // Substitui 3 operações sequenciais por 1 query bulk para evitar lock contention
 async function bulkUpsertContasFixas(userId, operations) {
@@ -1087,7 +1115,7 @@ async function bulkUpsertContasFixas(userId, operations) {
   const debugResult = await db.query(debugQuery, [userId, mes, ano, descricoes]);
   // [BULK-UPSERT] log removido
 
-  // Query bulk com UNNEST — usa colunas computadas MesVencimento/AnoVencimento
+  // Query bulk com UNNEST - usa colunas computadas MesVencimento/AnoVencimento
   // Se ignoreTerceiro=true, atualiza TODOS os registros com mesmo nome (independente do terceiro)
   const ignoreTerceiro = operations[0]?.ignoreTerceiro || false;
 
@@ -1179,7 +1207,7 @@ async function findAndUpdateOrCreateContaFixaComTerceiro(userId, nomeConta, valo
 }
 
 // ==============================================================================
-// ✅ Divisão de Conta — Transação ACID
+// ✅ Divisão de Conta - Transação ACID
 // ==============================================================================
 // ✅ OBS-20260601-16: Divisão sem retenção de conexão (GSD 4-D final)
 // Usamos db.query direto em cada instrução para evitar starvation do pool.

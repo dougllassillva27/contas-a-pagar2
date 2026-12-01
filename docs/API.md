@@ -680,8 +680,10 @@ Cria lancamento via app Android.
 Automacao: copia contas de todos os usuarios para o MES DESTINO (mes seguinte ao corrente).
 
 - **Autenticacao:** `apiAuth` (header `x-api-key` ou query `token`)
-- **CSRF:** rota isenta (M2M, sem sessao/cookie) — `src/middlewares/csrf.js` libera `/api/v1/integracao/*`
-- **Idempotencia:** usuario cujo mes DESTINO ja possui lancamentos copiaveis e pulado com status `ja_copiado` (rodar 2x nao duplica)
+- **CSRF:** rota isenta (M2M, sem sessao/cookie) - `src/middlewares/csrf.js` libera `/api/v1/integracao/*`
+- **Idempotencia:** item a item. O `copyMonth` insere so o que ainda nao existe no mes DESTINO
+  (chave `Descricao` + `Tipo` + `NomeTerceiro` + `ParcelaAtual`); o que ja esta la e contado em
+  `pulados`. Rodar 2x nao duplica. Usuario sem nada novo volta como `ja_copiado`.
 - **Payload:** --
 - **Response 200:**
   ```json
@@ -689,11 +691,11 @@ Automacao: copia contas de todos os usuarios para o MES DESTINO (mes seguinte ao
     "success": true,
     "contexto": { "mes": 11, "ano": 2026 },
     "usuarios": [
-      { "nome": "Dodo", "status": "copiado", "copiados": 82, "resetados": 2 },
-      { "nome": "Vitoria", "status": "ja_copiado", "copiados": 0, "resetados": 0 },
+      { "nome": "Dodo", "status": "copiado", "copiados": 82, "resetados": 2, "pulados": 2 },
+      { "nome": "Vitoria", "status": "ja_copiado", "copiados": 0, "resetados": 0, "pulados": 16 },
       { "nome": "Outro", "status": "erro", "copiados": 0, "resetados": 0, "error": "..." }
     ],
-    "total": { "usuarios": 2, "copiados": 84, "ja_copiado": 1, "erros": 0 }
+    "total": { "usuarios": 3, "copiados": 82, "ja_copiado": 1, "ja_existiam": 18, "erros": 1 }
   }
   ```
   `status`: `copiado` | `ja_copiado` | `erro`. `contexto` = mes/ano DESTINO (mes seguinte).
