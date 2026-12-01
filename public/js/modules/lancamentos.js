@@ -2,8 +2,8 @@
 // ✅ LANÇAMENTOS — Mover mês, dividir conta, exclusões, status toggle
 // ==============================================================================
 
-import { softRefresh, softRefreshSafe, atualizarTotalNaoConferido, getCurrentMonth, getCurrentYear } from './dashboard.js';
-import { escapeHTML, softRefreshCache } from './shared.js';
+import { softRefresh, softRefreshSafe, atualizarTotalNaoConferido, getCurrentMonth, getCurrentYear } from './dashboard.js?v=445f12a1';
+import { escapeHTML, softRefreshCache } from './shared.js?v=198e2b84';
 
 export function alternarStatus(checkbox, id) {
   const novoStatus = checkbox.checked ? 'PAGO' : 'PENDENTE';

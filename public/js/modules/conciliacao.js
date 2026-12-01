@@ -6,7 +6,7 @@
 // já existia (/api/lancamentos/conferido-extrato-lote).
 // ==============================================================================
 
-import { escapeHTML } from './shared.js';
+import { escapeHTML } from './shared.js?v=198e2b84';
 
 const brl = (n) =>
   'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -116,18 +116,18 @@ function render(dados) {
     residual.classList.remove('verde', 'vermelho', 'laranja');
     if (pendencias > 0) {
       const partes = [];
-      if (faltando) partes.push(`${faltando} cobrado no banco e fora do app`);
+      if (faltando) partes.push(`${faltando} cobrado no banco, falta lançar`);
       if (divergentes) partes.push(`${divergentes} com valor diferente`);
-      if (sobrando) partes.push(`${sobrando} no app sem cobrança`);
+      if (sobrando) partes.push(`${sobrando} sobrando no app`);
       residual.textContent = `${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}`;
       residual.title = `Falta resolver: ${partes.join(' · ')}`;
       residual.classList.add('vermelho');
     } else if (Math.abs(sobra) < 0.5) {
       residual.textContent = 'conferido';
-      residual.title = `Nada pendente. Sobra de centavos: ${brl(sobra)}`;
+      residual.title = `Nada pendente. Diferença de centavos: ${brl(sobra)}`;
       residual.classList.add('verde');
     } else {
-      residual.textContent = `sobra ${brl(sobra)}`;
+      residual.textContent = `diferença ${brl(sobra)}`;
       residual.title = 'Nenhuma cobrança sem par, mas a soma do app não fecha com a fatura';
       residual.classList.add('laranja');
     }
@@ -142,17 +142,17 @@ function render(dados) {
   const resumoLinhas = [
     linha({ descricao: 'Fatura aberta no banco', valor: brl(t.banco.total) }),
     linha({
-      descricao: 'Ainda não cobrado no ciclo',
+      descricao: 'Aguardando cobrança',
       valor: `+ ${brl(t.app.previsto + (t.app.sobrando || 0))}`,
       valorCor: 'var(--text-secondary)',
     }),
     t.banco.faltando
-      ? linha({ descricao: 'Cobrado e fora do app', valor: `- ${brl(t.banco.faltando)}`, valorCor: 'var(--red)' })
+      ? linha({ descricao: 'Cobrado, falta lançar', valor: `- ${brl(t.banco.faltando)}`, valorCor: 'var(--red)' })
       : '',
     linha({ descricao: 'Esperado no app', valor: brl(t.esperadoNoApp), valorCor: 'var(--text-secondary)' }),
     linha({ descricao: 'Lançado no app', valor: brl(t.app.total) }),
     linha({
-      descricao: fechou ? 'Confere (centavos)' : 'Sobra não explicada',
+      descricao: fechou ? 'Confere (centavos)' : 'Diferença não explicada',
       valor: brl(t.residual),
       valorCor: fechou ? 'var(--green)' : 'var(--red)',
       destaque: true,
@@ -220,18 +220,18 @@ function render(dados) {
     itensForaDoSistema.length ? '' : '<p class="conciliacao-vazio">Tudo o que o banco cobrou está lançado ✓</p>',
     linhasFaltando,
     linhasDivergentes
-      ? `<div class="conciliacao-sub-cab">🔀 valor diferente <span class="conciliacao-contador">${dados.divergentes.length}</span></div>${linhasDivergentes}`
+      ? `<div class="conciliacao-sub-cab">🔀 Valor diferente <span class="conciliacao-contador">${dados.divergentes.length}</span></div>${linhasDivergentes}`
       : '',
     linhasSobrando
-      ? `<div class="conciliacao-sub-cab">🟨 sem cobrança <span class="conciliacao-contador">${dados.sobrando.length}</span><span class="conciliacao-total">${brl(
+      ? `<div class="conciliacao-sub-cab" title="Lançado no app que não casou com nenhuma cobrança do banco no ciclo">🟨 Sobra no app <span class="conciliacao-contador">${dados.sobrando.length}</span><span class="conciliacao-total">${brl(
           totalSobrando
         )}</span></div>${linhasSobrando}`
       : '',
   ].join('');
 
   const colForaDoApp = coluna({
-    titulo: '🟥 Fora do sistema',
-    // Só o que o banco cobrou e o app não tem. A seção "sem cobrança" é o
+    titulo: '🟥 Falta lançar',
+    // Só o que o banco cobrou e o app não tem. A seção "Sobra no app" é o
     // inverso (app sem banco) e tem contador e total próprios; somar as duas no
     // cabeçalho fazia a coluna mostrar 10 itens e R$ 504 quando não faltava nada.
     itens: itensForaDoSistema,
@@ -240,9 +240,9 @@ function render(dados) {
     corpo: corpoForaDoApp,
   });
 
-  // ---------- Coluna 3: ainda não cobrado ----------------------------------
+  // ---------- Coluna 3: aguardando cobrança --------------------------------
   const colPrevistos = coluna({
-    titulo: '⏳ Ainda não cobrado',
+    titulo: '⏳ Aguardando cobrança',
     itens: dados.previstos,
     cor: 'var(--text-secondary)',
     vazio: 'Nada pendente neste ciclo',
@@ -250,10 +250,10 @@ function render(dados) {
       .map((x) => {
         const rotulo =
           x.situacao === 'previsto_no_ciclo'
-            ? pill('previsto', 'azul')
+            ? pill('vai cair', 'azul')
             : x.situacao === 'sem_dia_cadastrado'
               ? pill('sem dia', 'cinza')
-              : pill('não cobrada', 'vermelho');
+              : pill('não veio', 'vermelho');
         return linha({
           descricao: x.descricao,
           selos: [pill(x.dono || 'eu', 'verde'), rotulo],

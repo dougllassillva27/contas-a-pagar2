@@ -6,7 +6,7 @@
 // idempotente por (recorrência, dono, mês).
 // ==============================================================================
 
-import { escapeHTML } from './shared.js';
+import { escapeHTML } from './shared.js?v=198e2b84';
 
 const brl = (n) =>
   'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

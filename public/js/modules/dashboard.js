@@ -2,7 +2,7 @@
 // ✅ DASHBOARD — Soft refresh, totalizadores, backup
 // ==============================================================================
 
-import { escapeHTML, softRefreshCache, SOFT_REFRESH_TTL } from './shared.js';
+import { escapeHTML, softRefreshCache, SOFT_REFRESH_TTL } from './shared.js?v=198e2b84';
 
 // Abort controller global para cancelar soft refresh pendente
 let _currentAbortController = null;

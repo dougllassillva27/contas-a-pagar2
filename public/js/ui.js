@@ -2,7 +2,7 @@
 // ✅ public/js/ui.js — Gerenciamento de Modais, Interações e Eventos DOM
 // ==============================================================================
 
-import { getCurrentMonth, getCurrentYear } from './modules/dashboard.js';
+import { getCurrentMonth, getCurrentYear } from './modules/dashboard.js?v=445f12a1';
 
 // ✅ OBS-20260531-13: Flag para suprimir popstate durante fechamento programático.
 // Evita que history.back() assíncrono dispare fecharModais() reentrante que

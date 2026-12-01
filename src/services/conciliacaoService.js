@@ -1,17 +1,17 @@
 'use strict';
 // ==============================================================================
-// conciliacaoService — casa a fatura do banco (Pluggy) com os lançamentos do app
+// conciliacaoService - casa a fatura do banco (Pluggy) com os lançamentos do app
 // ==============================================================================
 // Funções puras, sem I/O: a rota busca os dados e passa aqui. Isso permite testar
 // as regras sem banco e sem rede.
 //
 // Ordem das regras (da mais forte para a mais fraca):
-//   1. parcela        — installmentNumber/totalInstallments + valor
-//   2. valor+descrição— valor exato e descrição parecida
-//   3. tolerância     — valor dentro da variação de centavos de parcela
-//   4. rateio (1:N)   — uma cobrança no banco = N lançamentos no app (mesmo comerciante)
-//   5. divergente     — mesma compra, valor diferente
-// O resto: 🟥 faltando no app / 🟨 sobrando no app (ou ⏳ previsto, se for recorrência)
+//   1. parcela         - installmentNumber/totalInstallments + valor
+//   2. valor+descrição - valor exato e descrição parecida
+//   3. tolerância      - valor dentro da variação de centavos de parcela
+//   4. rateio (1:N)    - uma cobrança no banco = N lançamentos no app (mesmo comerciante)
+//   5. divergente      - mesma compra, valor diferente
+// O resto: 🟥 falta lançar / 🟨 sobra no app (ou ⏳ aguardando cobrança, se for recorrência)
 // ==============================================================================
 
 const TOLERANCIA_ABSOLUTA = 0.1; // 10 centavos
@@ -134,7 +134,7 @@ function parcelaDe(item) {
 }
 
 // Subset-sum restrito: soma combinações dos candidatos até fechar o valor do banco.
-// Usado só com candidatos já ancorados pela descrição — sem isso gera falso positivo
+// Usado só com candidatos já ancorados pela descrição - sem isso gera falso positivo
 // (testado: soma aleatória casou "PETZ" com gasolina + fogão).
 function acharCombinacao(candidatos, alvo, tolerancia = null) {
   const tol = tolerancia != null ? tolerancia : toleranciaPara(alvo);
@@ -314,7 +314,7 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
     const exatos = candidatos.filter(({ l }) => Math.abs(l._valor - t._valor) < 0.005);
     // Valor NÃO exato é o par mais frágil que existe: R$ 29,31 do banco casou com
     // R$ 29,29 de um pedaço de rateio e o rateio inteiro deixou de fechar (o mesmo
-    // dinheiro aparecia em "fora do sistema" e em "ainda não cobrado"). Só aceita
+    // dinheiro aparecia em "falta lançar" e em "aguardando cobrança"). Só aceita
     // aproximado quando tem âncora de descrição ou quando é o único candidato.
     const ancoradosValor = candidatos.filter(({ l }) => similaridade(l._desc, t._desc) >= LIMIAR_DESCRICAO);
     const baseValor = exatos.length
@@ -401,7 +401,7 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
     if (ancorados.length < 2) continue;
     const comb = acharCombinacao(ancorados, t._valor);
     if (!comb) continue;
-    // ambiguidade: se existe outra combinação válida, não é rateio — é coincidência
+    // ambiguidade: se existe outra combinação válida, não é rateio - é coincidência
     const restantes = ancorados.filter((l) => !comb.includes(l));
     if (restantes.length >= 2 && acharCombinacao(restantes, t._valor)) continue;
     for (const item of comb) {
@@ -412,7 +412,7 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
     rateios.push({ banco: t, apps: comb, motivo: 'rateio' });
   }
 
-  // ---- Regra 4b: rateio sem âncora — soma EXATA e combinação única ------------
+  // ---- Regra 4b: rateio sem âncora - soma EXATA e combinação única ------------
   // Caso real: um estorno de R$ 55,52 rateado em 2× R$ 27,76 (metade dele, metade da mãe).
   // Sem âncora de descrição só aceita soma exata (2 centavos) e, em compras, apenas
   // quando existe uma única combinação possível (senão seria chute).
@@ -541,8 +541,8 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
         situacao: !dia ? 'sem_dia_cadastrado' : dia > diaHoje ? 'previsto_no_ciclo' : 'recorrencia_sem_cobranca',
       });
     } else if (recorrencia && recorrencia.ativo === false) {
-      // recorrência desativada: o lançamento do mês ficou órfão — mostra como
-      // "sem cobrança" em vez de fingir que ainda é previsto
+      // recorrência desativada: o lançamento do mês ficou órfão - mostra como
+      // "sobra no app" em vez de fingir que ainda é previsto
       sobrandoApp.push({ ...l, desativada: true });
     } else {
       sobrandoApp.push(l);

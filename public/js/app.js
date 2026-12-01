@@ -6,7 +6,7 @@
 // Variáveis globais devem vir PRIMEIRO, antes de qualquer import
 window.isBackNavigation = false;
 
-import { softRefresh, softRefreshSafe, atualizarTotalNaoConferido, fazerBackup, refreshOnInsert, refreshOnDelete } from './modules/dashboard.js';
+import { softRefresh, softRefreshSafe, atualizarTotalNaoConferido, fazerBackup, refreshOnInsert, refreshOnDelete } from './modules/dashboard.js?v=6942bbec';
 import {
   executarAcaoEmLotePessoa,
   confirmarExclusaoPessoa,
@@ -24,9 +24,9 @@ import {
   atualizarBulkCounterNative,
   executarCopia,
   executarDeleteMes
-} from './modules/lancamentos.js';
-import { isAnotacaoGlobal, carregarAnotacoes, alternarAbaAnotacao, alternarModoAnotacao, renderAnotacoesPreview, toggleChecklist, inserirFormatacao, salvarAnotacao, initAnotacoes } from './modules/anotacoes.js';
-import { salvarConfiguracoes, getRegrasSync, renderizarRegrasSync, editarRegraSync, confirmarDeletarRegraSync, salvarRegraSync, deletarRegraSync, finalizarWizard, finalizarWizardSozinho, concluirOnboarding } from './modules/configuracoes.js';
+} from './modules/lancamentos.js?v=f2c442b9';
+import { isAnotacaoGlobal, carregarAnotacoes, alternarAbaAnotacao, alternarModoAnotacao, renderAnotacoesPreview, toggleChecklist, inserirFormatacao, salvarAnotacao, initAnotacoes } from './modules/anotacoes.js?v=f1139199';
+import { salvarConfiguracoes, getRegrasSync, renderizarRegrasSync, editarRegraSync, confirmarDeletarRegraSync, salvarRegraSync, deletarRegraSync, finalizarWizard, finalizarWizardSozinho, concluirOnboarding } from './modules/configuracoes.js?v=5f5dc4f4';
 
 // Expõe funções globalmente para compatibilidade com EJS templates
 Object.assign(window, {

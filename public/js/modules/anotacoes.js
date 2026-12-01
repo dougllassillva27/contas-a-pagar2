@@ -2,7 +2,7 @@
 // ✅ ANOTAÇÕES — Abas, salvar, checklist, formatação
 // ==============================================================================
 
-import { getCurrentMonth, getCurrentYear } from './dashboard.js';
+import { getCurrentMonth, getCurrentYear } from './dashboard.js?v=6942bbec';
 
 export let isAnotacaoGlobal = true;
 export let isAnotacaoEditMode = false;

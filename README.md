@@ -147,10 +147,10 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 
 - **Fatura automática**: o total da fatura aberta vem do Santander via Pluggy (Open Finance) e substitui a digitação manual no campo "Cartão de Crédito - APP"
 - **Somente leitura**: o banco alimenta a comparação, mas nenhum lançamento é importado. As contas continuam sendo lançadas à mão
-- **Motor de conciliação**: cruza fatura × lançamentos e classifica em cinco grupos (casados, rateios, divergentes, faltando no app, no app sem cobrança)
+- **Motor de conciliação**: cruza fatura × lançamentos e classifica em cinco grupos (casados, rateios, divergentes, falta lançar, sobra no app)
 - **Rateio 1:N**: uma cobrança no banco pode corresponder a vários lançamentos no app (compra dividida entre pessoas). A soma precisa bater para casar, e ambiguidade é rejeitada em vez de adivinhada
 - **Respeita o ciclo da fatura**: usa o `balanceCloseDate` do cartão, então cobrança feita depois do fechamento cai na fatura seguinte
-- **Previstos fora do ciclo**: cobrança recorrente que ainda não apareceu no banco fica em "Ainda não cobrado", sem virar falso positivo
+- **Previstos fora do ciclo**: cobrança recorrente que ainda não apareceu no banco fica em "Aguardando cobrança", sem virar falso positivo
 - **Sincronização manual**: o cache da Pluggy só é atualizado quando solicitado (`POST /api/conciliacao/sincronizar`, botão "Sincronizar banco")
 - **Marcação em lote**: os itens casados podem ser marcados como conferidos de uma vez pelo endpoint existente `/api/lancamentos/conferido-extrato-lote`
 - **Histórico de faturas**: cada sincronização guarda um snapshot em `pluggy_faturas` (o `pluggy_sync` só tem a fatura aberta). Serve para testar mudanças de regra em vários meses; `src/scripts/backfillPluggyHistorico.js --meses 6 --aplicar` popula os meses anteriores pela API
@@ -163,7 +163,7 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 - **Rateio por pessoa**: uma recorrência pode gerar N lançamentos (Petz 3x R$ 97,90, Claro 2x R$ 17,45)
 - **Geração do mês idempotente**: antes de inserir, procura lançamento do mesmo dono e mesmo valor sem vínculo e apenas o vincula. Clicar duas vezes em "Gerar lançamentos do mês" não duplica nada
 - **Vínculo retroativo**: `src/scripts/backfillRecorrencias.js` liga lançamentos antigos às recorrências e remove duplicatas (dry-run por padrão, `--aplicar` para executar)
-- **Derivação automática**: o que existe no app e não está na fatura é comparado com a recorrência do mês, separando "ainda não cobrado" de "sem cobrança"
+- **Derivação automática**: o que existe no app e não está na fatura é comparado com a recorrência do mês, separando "aguardando cobrança" de "sobra no app"
 
 ---
 

@@ -2,8 +2,8 @@
 // ✅ CONFIGURAÇÕES — Regras sync, wizard, configurações usuário
 // ==============================================================================
 
-import { softRefresh, softRefreshSafe } from './dashboard.js';
-import { softRefreshCache } from './shared.js';
+import { softRefresh, softRefreshSafe } from './dashboard.js?v=6942bbec';
+import { softRefreshCache } from './shared.js?v=198e2b84';
 
 export async function salvarConfiguracoes() {
   const inputMinimo = document.getElementById('configDivisaoMinimo');

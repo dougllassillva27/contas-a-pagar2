@@ -2,8 +2,8 @@
 // ✅ TERCEIROS — Modal exclusão pessoa
 // ==============================================================================
 
-import { softRefresh, getCurrentMonth, getCurrentYear } from './dashboard.js';
-import { softRefreshCache } from './shared.js';
+import { softRefresh, getCurrentMonth, getCurrentYear } from './dashboard.js?v=445f12a1';
+import { softRefreshCache } from './shared.js?v=198e2b84';
 
 export function confirmarExclusaoPessoa(pessoaSelecionadaContexto, checkBloqueioMesFechado, fecharMenuContexto, registerModalOpen, mostrarLoading, ocultarLoading, mostrarAviso, fecharModais) {
   // Fallback para inline onclick que nao passa os DI params

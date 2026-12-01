@@ -11,7 +11,7 @@
 // jogaria a lista para o topo a cada confirmação.
 // ==============================================================================
 
-import { escapeHTML } from './shared.js';
+import { escapeHTML } from './shared.js?v=198e2b84';
 
 // Modo da tela: fila de pendentes (padrão) ou lista de ignoradas para recuperar.
 let modoIgnoradas = false;
