@@ -132,11 +132,55 @@ function interpretarResposta(texto, donosConhecidos = []) {
   return { dono, complemento: resto.trim(), parcelas: parcelas && parcelas > 1 ? parcelas : null };
 }
 
+// Donos de uma compra dividida. Com vírgula no texto, cada segmento é um dono
+// ("Eu,Casa" = compra para dois). Sem vírgula, a regra antiga continua valendo
+// (primeira palavra reconhecida = dono, resto = complemento), que é o que mantém
+// "Mãe mercado 3x" funcionando.
+//
+// Texto com vírgula NÃO aceita complemento na mesma mensagem: na tela web o
+// complemento tem campo próprio e na notificação o texto vira só donos.
+function dividirDonos(texto, donosConhecidos = []) {
+  const bruto = String(texto || '').trim();
+  if (!bruto) return { donos: [], complemento: '', parcelas: null };
+
+  if (!bruto.includes(',')) {
+    const um = interpretarResposta(bruto, donosConhecidos);
+    return { donos: um.dono ? [um.dono] : [], complemento: um.complemento, parcelas: um.parcelas };
+  }
+
+  let resto = bruto;
+  let parcelas = null;
+  const mParcela = /\s(\d{1,2})x$/i.exec(resto);
+  if (mParcela) {
+    parcelas = Number(mParcela[1]);
+    resto = resto.slice(0, mParcela.index).trim();
+  }
+
+  const mapa = new Map(
+    (donosConhecidos || []).filter(Boolean).map((n) => [normalizarChave(n), String(n).trim()])
+  );
+
+  const donos = [];
+  const vistos = new Set();
+  for (const segmento of resto.split(',')) {
+    const nome = segmento.trim();
+    if (!nome) continue;
+    const chave = normalizarChave(nome);
+    if (!chave || vistos.has(chave)) continue;
+    vistos.add(chave);
+    // Nome desconhecido é aceito como dono novo, igual ao campo livre.
+    donos.push(mapa.get(chave) || nome);
+  }
+
+  return { donos, complemento: '', parcelas: parcelas && parcelas > 1 ? parcelas : null };
+}
+
 module.exports = {
   ehNotificacaoDeCompra,
   parseNotificacao,
   montarDescricao,
   interpretarResposta,
+  dividirDonos,
   diaMes,
   // expostos para teste
   _regex: { RE_VALOR, RE_CARTAO, RE_DATA_HORA, RE_ESTABELECIMENTO, RE_PARCIALMENTE },

@@ -125,3 +125,50 @@ describe('interpretarResposta', () => {
     expect(notificacao.interpretarResposta('', donos)).toEqual({ dono: null, complemento: '', parcelas: null });
   });
 });
+
+describe('dividirDonos (compra dividida)', () => {
+  const donos = ['Casa', 'Mãe', 'Davi'];
+
+  test('vírgula separa donos, com ou sem espaço', () => {
+    expect(notificacao.dividirDonos('Eu,Casa', donos).donos).toEqual(['Eu', 'Casa']);
+    expect(notificacao.dividirDonos('Eu, Casa', donos).donos).toEqual(['Eu', 'Casa']);
+  });
+
+  test('reconhece dono conhecido ignorando caixa e acento', () => {
+    // "Eu" não está na lista de terceiros: vira NULL na inserção, não precisa canônico
+    expect(notificacao.dividirDonos('casa,mae', donos).donos).toEqual(['Casa', 'Mãe']);
+    expect(notificacao.dividirDonos('eu,mae', donos).donos).toEqual(['eu', 'Mãe']);
+  });
+
+  test('nome desconhecido é aceito como dono novo', () => {
+    expect(notificacao.dividirDonos('Eu,João', donos).donos).toEqual(['Eu', 'João']);
+  });
+
+  test('nome repetido colapsa e segmento vazio é ignorado', () => {
+    expect(notificacao.dividirDonos('Eu,eu,Casa,', donos).donos).toEqual(['Eu', 'Casa']);
+  });
+
+  test('vírgula não usa complemento', () => {
+    expect(notificacao.dividirDonos('Eu,Casa', donos)).toEqual({ donos: ['Eu', 'Casa'], complemento: '', parcelas: null });
+  });
+
+  test('parcelas continuam sendo lidas no fim do texto', () => {
+    expect(notificacao.dividirDonos('Eu,Casa 3x', donos)).toEqual({
+      donos: ['Eu', 'Casa'],
+      complemento: '',
+      parcelas: 3,
+    });
+  });
+
+  test('sem vírgula mantém a regra antiga (dono + complemento)', () => {
+    expect(notificacao.dividirDonos('Mãe mercado 3x', donos)).toEqual({
+      donos: ['Mãe'],
+      complemento: 'mercado',
+      parcelas: 3,
+    });
+  });
+
+  test('texto vazio devolve lista vazia', () => {
+    expect(notificacao.dividirDonos('', donos)).toEqual({ donos: [], complemento: '', parcelas: null });
+  });
+});

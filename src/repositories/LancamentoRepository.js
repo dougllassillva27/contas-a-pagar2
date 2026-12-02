@@ -464,6 +464,55 @@ async function addLancamentoComId(userId, dados) {
   return resultado.rows[0].id;
 }
 
+// addLancamentosComId - N lançamentos de uma vez (rateio de compra capturada).
+// Transação: ou nascem todos ou nenhum, para não sobrar metade órfã. Devolve os
+// ids na mesma ordem da lista.
+async function addLancamentosComId(userId, lista) {
+  const client = await db.getClient();
+  try {
+    await client.query('BEGIN');
+    const ids = [];
+    for (const dados of lista) {
+      const dataVencimento = dados.dataBase ? new Date(dados.dataBase) : new Date();
+      const query = `
+        WITH mes_ano AS (
+          SELECT EXTRACT(MONTH FROM $7::timestamptz)::integer AS mes,
+                 EXTRACT(YEAR FROM $7::timestamptz)::integer AS ano
+        )
+        INSERT INTO Lancamentos
+          (UsuarioId, Descricao, Valor, Tipo, Categoria, Status, DataVencimento,
+           ParcelaAtual, TotalParcelas, NomeTerceiro, Ordem, MesVencimento, AnoVencimento)
+        SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+          (SELECT COALESCE(MAX(Ordem), 0) + 1 FROM Lancamentos WHERE UsuarioId = $1),
+          mes, ano
+        FROM mes_ano
+        RETURNING Id
+      `;
+      const resultado = await client.query(query, [
+        userId,
+        dados.descricao,
+        dados.valor,
+        dados.tipo,
+        dados.categoria,
+        dados.status || STATUS.PENDENTE,
+        dataVencimento,
+        dados.parcelaAtual || null,
+        dados.totalParcelas || null,
+        normalizarTerceiro(dados.nomeTerceiro),
+      ]);
+      ids.push(resultado.rows[0].id);
+      invalidateDashboardCache(userId, dataVencimento.getMonth() + 1, dataVencimento.getFullYear());
+    }
+    await client.query('COMMIT');
+    return ids;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // ==============================================================================
 // ✅ NOVO: Lançamento em massa (bulk) - transação segura
 // ==============================================================================
@@ -1359,6 +1408,7 @@ module.exports = {
   invalidateDashboardCache,
   addLancamento,
   addLancamentoComId, // ✅ Usado pela confirmação de compra capturada (devolve Id)
+  addLancamentosComId, // ✅ Rateio da compra capturada (N donos, atômico)
   addLancamentosBulk, // ✅ Novo método exportado
   updateLancamento,
   updateStatus,

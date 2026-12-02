@@ -112,10 +112,85 @@ async function nomesDeDono(usuarioId) {
   return lista.filter((n) => n && n.toLowerCase() !== 'dodo');
 }
 
+// Divide em centavos para a soma fechar exatamente com o valor da compra: os
+// centavos que sobram vão para os primeiros. R$ 100 em 3 = 33,34 + 33,33 + 33,33.
+function dividirValor(valor, partes) {
+  const total = Math.round(Number(valor) * 100);
+  const n = Math.max(1, Math.floor(partes));
+  const base = Math.floor(total / n);
+  const sobra = total - base * n;
+  return Array.from({ length: n }, (_, i) => (base + (i < sobra ? 1 : 0)) / 100);
+}
+
+// Compra dividida entre donos: um lançamento por dono, valor igual para todos
+// (centavos distribuídos). Reserva os equivalentes ANTES de inserir, senão a
+// segunda metade (mesmo valor) casaria com a primeira recém-criada e o split
+// sairia com um lançamento só.
+async function confirmarDividida({ usuarioId, id, captura, donos, valor, descricao, parcelas, dataCompra }) {
+  const valores = dividirValor(valor, donos.length);
+
+  const reservados = [];
+  if (!parcelas) {
+    for (const parte of valores) {
+      const equivalente = await capturas.buscarEquivalenteParaVinculo(usuarioId, {
+        valor: parte,
+        ocorridaEm: dataCompra,
+        estabelecimento: captura.estabelecimento,
+      });
+      // Só reaproveita lançamento manual, e nunca o mesmo duas vezes.
+      const serve =
+        equivalente && !equivalente.captura_id && !reservados.some((r) => r && r.id === equivalente.id);
+      reservados.push(serve ? equivalente : null);
+    }
+  }
+
+  const novos = donos
+    .map((dono, i) => ({ dono, valor: valores[i], reservado: Boolean(reservados[i]) }))
+    .filter((x) => !x.reservado)
+    .map(({ dono, valor }) => ({ dono, valor }));
+
+  const ids = novos.length
+    ? await lancamentos.addLancamentosComId(
+        usuarioId,
+        novos.map((n) => ({
+          descricao,
+          valor: n.valor,
+          tipo: TIPO.CARTAO,
+          categoria: null,
+          status: STATUS.PENDENTE,
+          parcelaAtual: parcelas ? 1 : null,
+          totalParcelas: parcelas,
+          nomeTerceiro: n.dono,
+          dataBase: dataCompra,
+        }))
+      )
+    : [];
+
+  let cursor = 0;
+  const criados = donos.map((dono, i) => ({
+    id: reservados[i] ? reservados[i].id : ids[cursor++],
+    dono,
+    valor: valores[i],
+  }));
+
+  const primeiro = criados[0].id;
+  await capturas.marcarConfirmada(id, primeiro);
+  return {
+    vinculado: false,
+    dividido: true,
+    lancamentoId: primeiro,
+    lancamentos: criados,
+    descricao,
+    valor,
+    parcelas,
+  };
+}
+
 /**
  * Confirma a captura e devolve o lançamento. `dados` aceita:
  *   { resposta: "Mãe mercado 3x" }  (texto do campo de resposta)
  *   { terceiro, complemento, parcelas } ou { descricao, valor, terceiro }
+ * `terceiro` com vírgula ("Eu,Casa") divide a compra entre os donos.
  */
 async function confirmar(usuarioId, id, dados = {}) {
   const captura = await capturas.marcarConfirmando(usuarioId, id);
@@ -126,10 +201,17 @@ async function confirmar(usuarioId, id, dados = {}) {
   const statusAnterior = captura.status_anterior || 'pendente';
 
   try {
-    let resposta = null;
-    if (dados.resposta != null) {
-      resposta = notificacao.interpretarResposta(dados.resposta, await nomesDeDono(usuarioId));
-    }
+    // Donos: campo livre da web (`terceiro`) ou resposta da notificação
+    // (`resposta`). Vírgula abre o rateio; sem vírgula nada muda em relação a hoje.
+    const textoLivre = typeof dados.terceiro === 'string' ? dados.terceiro.trim() : '';
+    const fonte = textoLivre || (dados.resposta != null ? String(dados.resposta) : '');
+    // Só consulta a lista de terceiros quando ela é usada: nome literal do campo
+    // livre não precisa ser reconhecido.
+    const precisaNomes = Boolean(fonte) && (dados.resposta != null || fonte.includes(','));
+    const nomes = precisaNomes ? await nomesDeDono(usuarioId) : [];
+    const lido = fonte ? notificacao.dividirDonos(fonte, nomes) : null;
+    // Nome composto sem vírgula ("Vô Zeca") continua valendo literalmente.
+    const donos = textoLivre && !textoLivre.includes(',') ? [textoLivre] : lido ? lido.donos : [];
 
     const valor = Number(dados.valor != null ? dados.valor : captura.valor);
     if (!Number.isFinite(valor) || valor <= 0) {
@@ -154,12 +236,20 @@ async function confirmar(usuarioId, id, dados = {}) {
       notificacao.montarDescricao({
         ocorridaEm: dataCompra,
         estabelecimento: captura.estabelecimento,
-        complemento: dados.complemento || resposta?.complemento,
+        complemento: dados.complemento || (lido ? lido.complemento : ''),
       });
 
-    const terceiro = dados.terceiro !== undefined ? dados.terceiro : resposta?.dono || null;
-    const parcelasBrutas = dados.parcelas != null ? Number(dados.parcelas) : resposta?.parcelas;
+    const terceiro = donos.length === 1 ? donos[0] : null;
+    const parcelasBrutas = dados.parcelas != null ? Number(dados.parcelas) : lido && lido.parcelas;
     const parcelas = Number.isFinite(parcelasBrutas) && parcelasBrutas > 1 ? Math.min(parcelasBrutas, 48) : null;
+
+    if (donos.length > 5) {
+      throw new ErroCaptura('no máximo 5 donos numa compra', 'donos_demais');
+    }
+
+    if (donos.length > 1) {
+      return await confirmarDividida({ usuarioId, id, captura, donos, valor, descricao, parcelas, dataCompra });
+    }
 
     // Compra que já existe no app: vincula em vez de duplicar.
     // Se o lançamento equivalente já nasceu de OUTRA captura, esta notificação é
@@ -243,6 +333,7 @@ async function vincularPorLancamento(usuarioId, { valor, data, lancamentoId }) {
 
 module.exports = {
   ErroCaptura,
+  dividirValor,
   pacotesPermitidos,
   registrar,
   confirmar,
