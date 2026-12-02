@@ -16,7 +16,7 @@ const express = require('express');
 const router = express.Router();
 const asyncHandler = require('../../helpers/asyncHandler');
 const pluggy = require('../../services/pluggyService');
-const { conciliar } = require('../../services/conciliacaoService');
+const { conciliar, resolverRecorte, mesDominante, faixaDeDatas, foraDaCompetencia } = require('../../services/conciliacaoService');
 
 const TTL_CACHE_MS = 15 * 60 * 1000; // 15 min: evita bater na API a cada F5
 const DIAS_JANELA = 45; // busca transações cobrindo o ciclo atual
@@ -90,6 +90,7 @@ function apresentarTransacao(t) {
 function montarResposta(diff, meta) {
   return {
     configurado: meta.configurado,
+    estado: meta.estado || 'ok',
     cartao: meta.cartao,
     fatura: meta.fatura,
     atualizadoEm: meta.atualizadoEm,
@@ -188,8 +189,8 @@ module.exports = function (repo) {
     '/api/conciliacao/cartao',
     asyncHandler(async (req, res) => {
       const userId = req.session.user.id;
-      const mes = Number(req.query.month) || new Date().getMonth() + 1;
-      const ano = Number(req.query.year) || new Date().getFullYear();
+      const mesDashboard = Number(req.query.month) || new Date().getMonth() + 1;
+      const anoDashboard = Number(req.query.year) || new Date().getFullYear();
 
       if (!pluggy.estaConfigurado()) {
         return res.json({ configurado: false, motivo: 'PLUGGY_* não configurado no .env' });
@@ -211,15 +212,49 @@ module.exports = function (repo) {
         }
       }
 
-      const lancamentos = await repo.getLancamentosCartaoMes(userId, mes, ano);
+      const transacoes = (sync.transacoes || []).filter((t) => !ehProjecao(t));
+      const recorte = resolverRecorte({
+        competencia: req.query.competencia,
+        transacoes,
+        faturaVencimento: sync.faturaVencimento,
+        hojeMes: mesDashboard,
+        hojeAno: anoDashboard,
+      });
+      const faixa = faixaDeDatas(transacoes);
+      const desatualizado = !sync.atualizadoEm || Date.now() - new Date(sync.atualizadoEm).getTime() > TTL_CACHE_MS;
+      const faturaMeta = {
+        id: sync.faturaId,
+        total: sync.faturaTotal,
+        vencimento: sync.faturaVencimento,
+        fechamento: sync.dataFechamento,
+        // Faixa real das compras da fatura (a Pluggy não manda balanceCloseDate)
+        de: faixa.de,
+        ate: faixa.ate,
+        // Mês de lançamentos que é comparado, e de onde ele veio
+        competencia: { mes: recorte.mes, ano: recorte.ano },
+        origem: recorte.origem,
+        desatualizado,
+        vencida: Boolean(sync.faturaVencimento && String(sync.faturaVencimento).slice(0, 10) < hojeISO()),
+        // Conferência: mês com mais compras na fatura. Divergir da competência
+        // significa ciclo quebrado na virada, não recorte errado.
+        cache: mesDominante(transacoes),
+        foraDaCompetencia: foraDaCompetencia(transacoes, recorte.mes, recorte.ano),
+      };
+
+      // Fatura fechada e ciclo novo ainda sem compras: comparar aqui listaria as
+      // parcelas do mês como "sobra no app" (medido: 43 itens, R$ 5.320,22). O
+      // estado explícito evita o falso positivo e o erro de data no SQL.
+      if (!transacoes.length) {
+        return res.json({ configurado: true, estado: 'sem_cobrancas', fatura: faturaMeta, totais: null, resumo: null });
+      }
+
+      const lancamentos = await repo.getLancamentosCartaoMes(userId, recorte.mes, recorte.ano);
       // Inclui as inativas: o motor precisa saber que a recorrência foi desligada
       // para não tratar o lançamento órfão como "ainda vai cobrar".
       const recorrencias = await repo.listarRecorrencias(userId, { somenteAtivas: false });
 
       const diff = conciliar({
-        // Filtra de novo na leitura: cache antigo pode ter sido gravado com as
-        // projeções de parcela que o conector devolve (billForecastDate 0001-01).
-        transacoes: (sync.transacoes || []).filter((t) => !ehProjecao(t)),
+        transacoes,
         lancamentos,
         recorrencias,
         hoje: hojeISO(),
@@ -227,8 +262,9 @@ module.exports = function (repo) {
 
       const resposta = montarResposta(diff, {
         configurado: true,
+        estado: 'ok',
         cartao: { label: sync.cartaoLabel, accountId: sync.accountId },
-        fatura: { id: sync.faturaId, total: sync.faturaTotal, vencimento: sync.faturaVencimento, fechamento: sync.dataFechamento },
+        fatura: faturaMeta,
         atualizadoEm: sync.atualizadoEm,
       });
       if (res.locals.avisoSync) resposta.aviso = res.locals.avisoSync;

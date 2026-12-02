@@ -8,6 +8,11 @@ const {
   normalizarDescricao,
   similaridade,
   toleranciaPara,
+  competenciaDoVencimento,
+  mesDominante,
+  resolverRecorte,
+  faixaDeDatas,
+  foraDaCompetencia,
 } = require('../../src/services/conciliacaoService');
 
 const banco = (desc, valor, extra = {}) => ({ description: desc, amount: valor, date: '2026-11-10', status: 'PENDING', ...extra });
@@ -646,5 +651,75 @@ describe('conciliar — parcela escrita no nome do banco', () => {
 
     // pode casar por valor (único candidato), nunca pela parcela 7 contra a 4
     expect(r.casados.every((c) => c.motivo !== 'parcela')).toBe(true);
+  });
+});
+
+describe('recorte da conciliação (competência da fatura)', () => {
+  const tx = (iso, valor = 10) => ({ description: 'x', amount: valor, date: iso, status: 'PENDING' });
+
+  test('competenciaDoVencimento usa o mês anterior ao vencimento', () => {
+    expect(competenciaDoVencimento('2026-12-08')).toEqual({ mes: 11, ano: 2026 });
+    expect(competenciaDoVencimento('2027-01-08')).toEqual({ mes: 12, ano: 2026 });
+    expect(competenciaDoVencimento(null)).toBeNull();
+    expect(competenciaDoVencimento('08/12/2026')).toBeNull();
+  });
+
+  test('mesDominante escolhe o mês com mais compras', () => {
+    const r = mesDominante([tx('2026-10-21'), tx('2026-10-30'), tx('2026-11-03'), tx('2026-11-15'), tx('2026-11-29')]);
+    expect(r).toMatchObject({ mes: 11, ano: 2026, ultima: '2026-11-29' });
+    expect(r.contagemPorMes).toEqual({ '2026-10': 2, '2026-11': 3 });
+  });
+
+  test('mesDominante desempata pelo mês da transação mais recente', () => {
+    expect(mesDominante([tx('2026-10-30'), tx('2026-11-02')])).toMatchObject({ mes: 11, ano: 2026 });
+    expect(mesDominante([])).toBeNull();
+  });
+
+  test('resolverRecorte: competência pedida tem prioridade, mesmo divergindo do vencimento', () => {
+    expect(resolverRecorte({ competencia: '2026-11', faturaVencimento: '2026-12-08' })).toEqual({
+      mes: 11,
+      ano: 2026,
+      origem: 'pedida',
+    });
+    expect(resolverRecorte({ competencia: '2026-09', faturaVencimento: '2026-12-08' }).origem).toBe('pedida');
+  });
+
+  test('resolverRecorte: competência inválida é ignorada e cai na derivada', () => {
+    expect(resolverRecorte({ competencia: '2026-13', faturaVencimento: '2026-12-08' })).toEqual({
+      mes: 11,
+      ano: 2026,
+      origem: 'derivada',
+    });
+    expect(resolverRecorte({ competencia: 'abc', faturaVencimento: '2026-12-08' }).origem).toBe('derivada');
+  });
+
+  test('resolverRecorte: sem vencimento cai no mês dominante do cache', () => {
+    const r = resolverRecorte({
+      transacoes: [tx('2026-10-30'), tx('2026-11-05'), tx('2026-11-20')],
+      faturaVencimento: null,
+    });
+    expect(r).toEqual({ mes: 11, ano: 2026, origem: 'derivada_por_cache' });
+  });
+
+  test('resolverRecorte: sem nada devolve mês corrente, nunca undefined (cache vazio)', () => {
+    const r = resolverRecorte({ transacoes: [], faturaVencimento: null, hojeMes: 12, hojeAno: 2026 });
+    expect(r).toEqual({ mes: 12, ano: 2026, origem: 'fallback_hoje' });
+    expect(Number.isInteger(r.mes)).toBe(true);
+    expect(Number.isInteger(r.ano)).toBe(true);
+  });
+
+  test('faixaDeDatas devolve primeira e última compra da fatura', () => {
+    expect(faixaDeDatas([tx('2026-11-29'), tx('2026-10-21'), tx('2026-11-05')])).toEqual({
+      de: '2026-10-21',
+      ate: '2026-11-29',
+    });
+    expect(faixaDeDatas([])).toEqual({ de: null, ate: null });
+  });
+
+  test('foraDaCompetencia conta e soma só o que não é do mês comparado', () => {
+    expect(foraDaCompetencia([tx('2026-10-21', 42.5), tx('2026-11-05', 10), tx('2026-11-29', 5)], 11, 2026)).toEqual({
+      quantidade: 1,
+      valor: 42.5,
+    });
   });
 });

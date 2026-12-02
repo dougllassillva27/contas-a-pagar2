@@ -2422,6 +2422,10 @@ a:focus {
 }
 
 .entrada-esq {
+  /* Cresce, mas cede antes do bloco de ações e nunca colapsa a zero: com
+     min-width: 0 + flex-basis 0 o nome virava uma coluna de 1 letra quando as
+     ações passavam da largura da linha (Pendentes com 10 controles). */
+  flex: 1 1 240px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2444,7 +2448,12 @@ a:focus {
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-  flex: none;
+  /* Era `flex: none`: o bloco ficava com a largura do conteúdo (818px) e, sem
+     poder encolher, espremia .entrada-esq até 0. Com shrink + min-width 0, o
+     .entrada-acoes quebra em duas linhas em vez de empurrar o nome. */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .entrada-valor {
@@ -2594,23 +2603,55 @@ a:focus {
 }
 
 @media (max-width: 620px) {
+  /* Duas linhas por item: nome + valor em cima, controles embaixo.
+     Antes o mobile era flex-direction: column e aí o `flex: 1 1 240px` de
+     .entrada-esq passava a valer como ALTURA (o texto tem 38px), deixando
+     240px vazios em cada linha do Pendentes. Grid ignora flex-basis. */
   .entrada-linha {
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
   }
+  .entrada-esq {
+    min-width: 0;
+  }
+  /* Some com a caixa do bloco da direita: valor e ações viram itens do grid,
+     então o valor sobe para a linha do nome em vez de ocupar uma linha só. */
   .entrada-dir {
-    width: 100%;
-    align-items: flex-start;
+    display: contents;
+  }
+  .entrada-valor,
+  .entrada-valor-input {
+    justify-self: end;
+    align-self: center;
   }
   .entrada-acoes {
+    grid-column: 1 / -1;
     width: 100%;
     justify-content: flex-start;
+    gap: 4px;
   }
+  /* Controles mais baixos, e os dois campos de texto crescem em vez de ocupar
+     uma linha inteira cada: cabe em três linhas de controle. */
+  .entrada-acoes .entrada-pilula,
+  .entrada-acoes .entrada-lancar,
+  .entrada-acoes .entrada-ignorar,
+  .entrada-acoes .entrada-recuperar,
+  .entrada-acoes .entrada-compl,
+  .entrada-acoes .entrada-dono-livre,
+  .entrada-acoes .entrada-parcelas {
+    min-height: 34px;
+  }
+  .entrada-pilula {
+    padding: 0 9px;
+    font-size: 0.85rem;
+  }
+  .entrada-dono-livre,
   .entrada-compl {
-    flex: 1 1 100%;
-    width: 100%;
-  }
-  .entrada-dono-livre {
-    flex: 1 1 100%;
-    width: 100%;
+    flex: 1 1 120px;
+    width: auto;
+    /* min-width: 0 é o que deixa o input encolher: com `auto` o min-content de
+       um <input> (~20 caracteres) empurrava parcelas e o botão para outra linha. */
+    min-width: 0;
   }
 }

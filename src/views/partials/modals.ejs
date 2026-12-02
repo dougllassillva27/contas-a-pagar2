@@ -259,6 +259,10 @@
       <button class="modal-close" onclick="fecharModais()">&times;</button>
     </div>
 
+    <div class="app-compare-wrapper" style="justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px;">
+      <span class="app-compare-label" id="conciliacaoFatura" style="font-weight: 600;">-</span>
+    </div>
+
     <div class="app-compare-wrapper" style="justify-content: space-between; align-items: center; gap: 10px;">
       <span class="app-compare-label" id="conciliacaoFonte">Última sincronização: -</span>
       <button class="btn-secondary" style="font-size: 0.75rem; padding: 4px 10px; white-space: nowrap;" onclick="sincronizarBanco()">
@@ -543,7 +547,7 @@
 
 <%# ================= MODAL: ENTRADA (compras capturadas do celular) ================= %>
 <div class="modal-overlay" id="modalEntrada">
-  <div class="modal-box" style="max-width: 820px;">
+  <div class="modal-box" style="max-width: 1180px; width: min(94vw, 1180px);">
     <div class="modal-header">
       <div class="modal-title-wrapper">
         <h2 id="entradaTitulo">Pendentes</h2>

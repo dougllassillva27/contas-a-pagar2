@@ -16,11 +16,41 @@ function csrf() {
   return meta ? meta.content : '';
 }
 
-function mesAno() {
-  return {
-    month: parseInt(document.body.dataset.month, 10),
-    year: parseInt(document.body.dataset.year, 10),
-  };
+// dd/MM a partir de ISO (YYYY-MM-DD) ou do próprio dd/MM/yyyy da API
+function formatarDataCurta(valor) {
+  if (!valor) return '';
+  const iso = String(valor).slice(0, 10);
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}` : iso;
+}
+
+const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+// Cabeçalho: qual fatura está sendo comparada e com qual mês de lançamentos.
+// O recorte vem do servidor (fatura.competencia), nunca do mês do dashboard.
+function descreverFatura(dados) {
+  const f = (dados && dados.fatura) || {};
+  const partes = [];
+  if (f.vencimento) partes.push(`Fatura ${formatarDataCurta(f.vencimento)}`);
+  if (f.competencia && f.competencia.mes) {
+    partes.push(`competência ${MESES_CURTOS[f.competencia.mes - 1]}/${f.competencia.ano}`);
+  }
+  if (f.de && f.ate) partes.push(`compras de ${formatarDataCurta(f.de)} a ${formatarDataCurta(f.ate)}`);
+  if (f.origem === 'pedida') partes.push('mês pedido por você');
+
+  const avisos = [];
+  if (f.desatualizado) avisos.push('sincronização desatualizada');
+  if (f.vencida) avisos.push('fatura já venceu, sincronize');
+  if (dados && dados.aviso) avisos.push(dados.aviso);
+  return { texto: partes.join(' · '), avisos };
+}
+
+function preencherCabecalhoFatura(dados) {
+  const el = document.getElementById('conciliacaoFatura');
+  if (!el) return;
+  const { texto, avisos } = descreverFatura(dados);
+  el.textContent = avisos.length ? `${texto} · ⚠ ${avisos.join(' · ')}` : texto || '-';
+  el.style.color = avisos.length ? 'var(--red)' : 'var(--text-secondary)';
 }
 
 const pill = (texto, cor = 'azul') =>
@@ -82,6 +112,7 @@ function render(dados) {
   const residual = document.getElementById('conciliacaoResidual');
   const fonte = document.getElementById('conciliacaoFonte');
   if (!corpo) return;
+  preencherCabecalhoFatura(dados);
 
   if (dados.configurado === false) {
     corpo.innerHTML = `<p style="color: var(--text-secondary);">Pluggy não configurada. Rode <code>scripts/pluggy-setup.js</code> no servidor.</p>`;
@@ -93,11 +124,25 @@ function render(dados) {
     return;
   }
 
+  if (dados.estado === 'sem_cobrancas') {
+    corpo.innerHTML = `<p class="conciliacao-vazio">A fatura fechou e ainda não há compras no ciclo novo. Sincronize o banco mais tarde.</p>`;
+    if (residual) {
+      residual.textContent = '-';
+      residual.classList.remove('verde', 'vermelho', 'laranja');
+    }
+    return;
+  }
+
   const t = dados.totais;
   if (!t) {
     corpo.innerHTML = `<p style="color: var(--text-secondary);">Sem dados ainda. Clique em <b>Sincronizar banco</b>.</p>`;
     return;
   }
+
+  const faltando = (dados.resumo && dados.resumo.faltando) || 0;
+  const divergentes = (dados.resumo && dados.resumo.divergentes) || 0;
+  const sobrando = (dados.resumo && dados.resumo.sobrando) || 0;
+  const pendencias = faltando + divergentes + sobrando;
 
   if (fonte) {
     // só o carimbo da sincronização: total da fatura e contagem já estão na 1ª coluna
@@ -107,10 +152,6 @@ function render(dados) {
   if (residual) {
     // O selo diz o que FALTA RESOLVER, não a diferença bruta: "fechado" colidia com
     // o Fechar Mês, e o número exibido (app - banco) assusta sem indicar pendência.
-    const faltando = dados.resumo.faltando || 0;
-    const divergentes = dados.resumo.divergentes || 0;
-    const sobrando = dados.resumo.sobrando || 0;
-    const pendencias = faltando + divergentes + sobrando;
     const sobra = Number(t.residual) || 0;
 
     residual.classList.remove('verde', 'vermelho', 'laranja');
@@ -139,6 +180,19 @@ function render(dados) {
   const casadosComId = (dados.casados || []).filter((c) => c.app && c.app.id);
 
   // ---------- Coluna 1: a fatura e o fechamento ----------------------------
+  // Com pendência aberta a linha não pode sair verde "Confere": o selo do topo já
+  // está vermelho e a tela mostrava dois vereditos contraditórios.
+  const rotuloResidual = fechou
+    ? pendencias > 0
+      ? `Soma confere, com ${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}`
+      : 'Confere (centavos)'
+    : 'Diferença não explicada';
+  const corResidual = !fechou
+    ? 'var(--red)'
+    : pendencias > 0
+      ? 'var(--text-secondary)'
+      : 'var(--green)';
+
   const resumoLinhas = [
     linha({ descricao: 'Fatura aberta no banco', valor: brl(t.banco.total) }),
     linha({
@@ -152,12 +206,22 @@ function render(dados) {
     linha({ descricao: 'Esperado no app', valor: brl(t.esperadoNoApp), valorCor: 'var(--text-secondary)' }),
     linha({ descricao: 'Lançado no app', valor: brl(t.app.total) }),
     linha({
-      descricao: fechou ? 'Confere (centavos)' : 'Diferença não explicada',
+      descricao: rotuloResidual,
       valor: brl(t.residual),
-      valorCor: fechou ? 'var(--green)' : 'var(--red)',
+      valorCor: corResidual,
       destaque: true,
     }),
   ].join('');
+
+  // Compras da fatura que caem fora do mês comparado: sem isso o usuário procura
+  // em vão uma compra de 25/10 numa lista de competência de novembro.
+  const fora = (dados.fatura && dados.fatura.foraDaCompetencia) || {};
+  const foraQtd = Math.max(0, Number(fora.quantidade) || 0);
+  const notaFora = foraQtd
+    ? `<p class="conciliacao-nota">${foraQtd} ${
+        foraQtd === 1 ? 'compra desta fatura fica' : 'compras desta fatura ficam'
+      } fora da competência (${brl(fora.valor)})</p>`
+    : '';
 
   const colResumo = `<section class="conciliacao-col conciliacao-col-resumo">
       <div class="conciliacao-col-cab">
@@ -169,6 +233,7 @@ function render(dados) {
         <p class="conciliacao-nota">${dados.resumo.casados} de ${t.banco.quantidade} cobranças casadas · ${brl(
           totalCasado
         )}</p>
+        ${notaFora}
         ${
           casadosComId.length
             ? `<button class="btn-secondary conciliacao-btn-largo" onclick="confirmarCasados()">Marcar ${
@@ -362,9 +427,11 @@ export async function carregarConciliacao() {
   if (!window.__conciliacaoCarregada) {
     corpo.innerHTML = `<p style="color: var(--text-secondary);">Carregando conciliação…</p>`;
   }
-  const { month, year } = mesAno();
   try {
-    const res = await fetch(`/api/conciliacao/cartao?month=${month}&year=${year}`);
+    // Sem month/year: o servidor deriva a competência da fatura aberta. O mês do
+    // dashboard não corresponde ao ciclo do cartão (era a causa dos 74 itens em
+    // "falta lançar" na virada do mês).
+    const res = await fetch('/api/conciliacao/cartao');
     const dados = await res.json();
     render(dados);
   } catch (err) {

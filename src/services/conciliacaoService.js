@@ -606,8 +606,103 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
   };
 }
 
+// ==============================================================================
+// Recorte da conciliação: qual mês de lançamentos corresponde à fatura aberta
+// ==============================================================================
+// A fatura que vence em 08/12 é composta pelas compras do ciclo anterior (neste
+// cartão, 21/10 a 29/11), então a competência é o mês ANTERIOR ao vencimento.
+// Derivar do cache era instável: ele é uma janela móvel de 45 dias e o billId
+// nunca vem preenchido, então a maioria dos meses muda sozinha entre dois GETs.
+
+function competenciaDoVencimento(vencimentoISO) {
+  const m = String(vencimentoISO || '')
+    .slice(0, 10)
+    .match(/^(\d{4})-(\d{2})-\d{2}$/);
+  if (!m) return null;
+  let ano = Number(m[1]);
+  let mes = Number(m[2]) - 1;
+  if (mes < 1) {
+    mes = 12;
+    ano -= 1;
+  }
+  return { mes, ano };
+}
+
+// Só para conferência: mês com mais compras dentro da fatura. Empate decide pelo
+// mês da transação mais recente, nunca pela ordem do array.
+function mesDominante(transacoes = []) {
+  const contagem = new Map();
+  let ultima = null;
+  for (const t of transacoes || []) {
+    const iso = String((t && t.date) || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
+    const chave = iso.slice(0, 7);
+    contagem.set(chave, (contagem.get(chave) || 0) + 1);
+    if (!ultima || iso > ultima) ultima = iso;
+  }
+  if (!contagem.size) return null;
+  const maximo = Math.max(...contagem.values());
+  const candidatos = [...contagem.entries()].filter(([, n]) => n === maximo).map(([k]) => k);
+  const doUltimo = ultima.slice(0, 7);
+  const escolhido = candidatos.length === 1 ? candidatos[0] : candidatos.includes(doUltimo) ? doUltimo : candidatos.sort().pop();
+  const [ano, mes] = escolhido.split('-').map(Number);
+  return { mes, ano, contagemPorMes: Object.fromEntries(contagem), ultima };
+}
+
+// Qual mês de lançamentos comparar. Precedência explícita, em um lugar só:
+//   1. ?competencia=YYYY-MM válida            -> pedida
+//   2. vencimento da fatura                   -> mês anterior (derivada)
+//   3. sem vencimento, com transações         -> mês dominante do cache
+//   4. nada disso                             -> mês corrente do dashboard
+// Nunca devolve mês/ano indefinido: o valor cai no SQL como data.
+function resolverRecorte({ competencia = null, transacoes = [], faturaVencimento = null, hojeMes = null, hojeAno = null } = {}) {
+  const pedida = String(competencia || '').match(/^(\d{4})-(\d{2})$/);
+  if (pedida) {
+    const mes = Number(pedida[2]);
+    if (mes >= 1 && mes <= 12) return { mes, ano: Number(pedida[1]), origem: 'pedida' };
+  }
+
+  const doVencimento = competenciaDoVencimento(faturaVencimento);
+  if (doVencimento) return { ...doVencimento, origem: 'derivada' };
+
+  const dominante = mesDominante(transacoes);
+  if (dominante) return { mes: dominante.mes, ano: dominante.ano, origem: 'derivada_por_cache' };
+
+  const agora = new Date();
+  return { mes: hojeMes || agora.getMonth() + 1, ano: hojeAno || agora.getFullYear(), origem: 'fallback_hoje' };
+}
+
+// Primeira e última compra da fatura (a Pluggy não devolve balanceCloseDate)
+function faixaDeDatas(transacoes = []) {
+  const datas = (transacoes || [])
+    .map((t) => String((t && t.date) || '').slice(0, 10))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+  return datas.length ? { de: datas[0], ate: datas[datas.length - 1] } : { de: null, ate: null };
+}
+
+// Compras da fatura que ficam fora do mês comparado: a tela avisa para o usuário
+// não procurar em vão uma compra de 25/10 numa lista de competência de novembro.
+function foraDaCompetencia(transacoes = [], mes, ano) {
+  const alvo = `${ano}-${String(mes).padStart(2, '0')}`;
+  let quantidade = 0;
+  let valor = 0;
+  for (const t of transacoes || []) {
+    const iso = String((t && t.date) || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso.slice(0, 7) === alvo) continue;
+    quantidade += 1;
+    valor += Number(t.amount) || 0;
+  }
+  return { quantidade, valor: Number(valor.toFixed(2)) };
+}
+
 module.exports = {
   conciliar,
+  competenciaDoVencimento,
+  mesDominante,
+  resolverRecorte,
+  faixaDeDatas,
+  foraDaCompetencia,
   normalizarDescricao,
   similaridade,
   toleranciaPara,
