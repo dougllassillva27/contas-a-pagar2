@@ -13,6 +13,7 @@ const {
   resolverRecorte,
   faixaDeDatas,
   foraDaCompetencia,
+  valorEmBrl,
 } = require('../../src/services/conciliacaoService');
 
 const banco = (desc, valor, extra = {}) => ({ description: desc, amount: valor, date: '2026-11-10', status: 'PENDING', ...extra });
@@ -721,5 +722,13 @@ describe('recorte da conciliação (competência da fatura)', () => {
       quantidade: 1,
       valor: 42.5,
     });
+  });
+
+  test('valorEmBrl usa o valor em reais da compra no exterior', () => {
+    // USD 10,00 cobrado como R$ 61,46: comparar com 10 casava com um café de R$ 10
+    expect(valorEmBrl({ amount: 10, amountInAccountCurrency: 61.46, currencyCode: 'USD' })).toBe(61.46);
+    expect(valorEmBrl({ amount: 9.9, amountInAccountCurrency: null })).toBeCloseTo(9.9, 2);
+    expect(valorEmBrl({ valor: 55.43 })).toBeCloseTo(55.43, 2);
+    expect(valorEmBrl(null)).toBe(0);
   });
 });

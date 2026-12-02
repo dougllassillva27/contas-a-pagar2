@@ -16,7 +16,7 @@ const express = require('express');
 const router = express.Router();
 const asyncHandler = require('../../helpers/asyncHandler');
 const pluggy = require('../../services/pluggyService');
-const { conciliar, resolverRecorte, mesDominante, faixaDeDatas, foraDaCompetencia } = require('../../services/conciliacaoService');
+const { conciliar, resolverRecorte, mesDominante, faixaDeDatas, foraDaCompetencia, valorEmBrl } = require('../../services/conciliacaoService');
 
 const TTL_CACHE_MS = 15 * 60 * 1000; // 15 min: evita bater na API a cada F5
 const DIAS_JANELA = 45; // busca transações cobrindo o ciclo atual
@@ -73,7 +73,13 @@ function apresentarLancamento(l) {
 function apresentarTransacao(t) {
   return {
     descricao: t.description || '',
-    valor: Number(t.amount) || 0,
+    valor: valorEmBrl(t),
+    // Compra no exterior: o valor que vai para a fatura é o em BRL, mas mostrar a
+    // moeda original explica por que o app lançou outro número.
+    moedaOriginal:
+      t.currencyCode && t.currencyCode !== 'BRL'
+        ? { codigo: t.currencyCode, valor: Number(t.amount) || 0 }
+        : null,
     data: formatarData(t.date),
     status: t.status || null,
     origem: 'banco',
@@ -155,7 +161,7 @@ async function sincronizar(userId, repo) {
   const ehPagamentoFatura = (t) => /pagamento\s*(de\s*)?fatura|pagto\s*fatura/i.test(t.description || '');
   const proxima = faturas.find((f) => f.vencimento && f.vencimento >= hoje) || null;
   const abertas = transacoesDaFaturaAberta(transacoes).filter((t) => !ehPagamentoFatura(t));
-  const totalAberto = abertas.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const totalAberto = abertas.reduce((s, t) => s + valorEmBrl(t), 0);
 
   const dados = {
     itemId: cfg.itemId,

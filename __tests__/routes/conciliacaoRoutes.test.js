@@ -133,4 +133,23 @@ describe('GET /api/conciliacao/cartao — recorte', () => {
     expect(res.body.fatura.de).toBe('2026-10-25');
     expect(res.body.fatura.ate).toBe('2026-11-05');
   });
+
+  test('compra em dólar entra pelo valor em reais, não pelo valor em USD', async () => {
+    const usd = {
+      description: 'OPENCODE',
+      amount: 10,
+      amountInAccountCurrency: 61.46,
+      currencyCode: 'USD',
+      date: '2026-11-28',
+      status: 'PENDING',
+      creditCardMetadata: { billPostDate: '2026-11-28' },
+    };
+    repo.getPluggySync.mockResolvedValue(syncCom([usd]));
+
+    const res = await request(app).get('/api/conciliacao/cartao');
+
+    expect(res.body.totais.banco.total).toBe(61.46);
+    expect(res.body.faltando[0].valor).toBe(61.46);
+    expect(res.body.faltando[0].moedaOriginal).toEqual({ codigo: 'USD', valor: 10 });
+  });
 });

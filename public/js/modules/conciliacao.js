@@ -11,6 +11,10 @@ import { escapeHTML } from './shared.js?v=198e2b84';
 const brl = (n) =>
   'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+// Valor em moeda estrangeira: sem o "R$" do brl(), senão sai "USD R$ 10,00"
+const moedaEstrangeira = (m) =>
+  `${m.codigo} ${Number(m.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 function csrf() {
   const meta = document.querySelector('meta[name="csrf-token"]');
   return meta ? meta.content : '';
@@ -261,7 +265,12 @@ function render(dados) {
     .map((x) =>
       linha({
         descricao: x.descricao,
-        selos: [pill(x.data, 'cinza'), pill(x.app.dono || 'eu', 'verde')],
+        selos: [
+          pill(x.data, 'cinza'),
+          // Compra no exterior: mostra a moeda original para explicar a diferença
+          x.moedaOriginal ? pill(moedaEstrangeira(x.moedaOriginal), 'cinza') : '',
+          pill(x.app.dono || 'eu', 'verde'),
+        ],
         valor: `${x.diferenca > 0 ? '+' : ''}${brl(x.diferenca)}`,
         valorCor: 'var(--blue)',
         sub: `<span class="conciliacao-sub-item">app: ${pill(brl(x.app.valor), 'cinza')}</span>`,

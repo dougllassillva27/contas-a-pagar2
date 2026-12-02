@@ -20,6 +20,7 @@
 
 const db = require('../config/db');
 const pluggy = require('../services/pluggyService');
+const { valorEmBrl } = require('../services/conciliacaoService');
 
 const arg = (nome, padrao = null) => {
   const i = process.argv.indexOf(`--${nome}`);
@@ -31,7 +32,7 @@ const USUARIO_ID = Number(arg('usuario', 1));
 const MESES = Math.min(Math.max(Number(arg('meses', 6)) || 6, 1), 12);
 
 const iso = (d) => d.toISOString().slice(0, 10);
-const valorDe = (t) => Number(t && t.amount) || 0;
+const valorDe = (t) => valorEmBrl(t);
 
 function deslocar(base, dias) {
   const d = new Date(base.getTime());

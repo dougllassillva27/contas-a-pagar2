@@ -188,3 +188,33 @@ pendências" em vez do verde "Confere (centavos)".
 Observação registrada, fora do escopo: o selo de pendências do cabeçalho do modal nunca fica
 vermelho porque o `color` está inline no `modals.ejs` e vence a classe `.vermelho` que o JS aplica.
 
+## 10. Correção: compra no exterior (02/12/2026, mesmo dia)
+
+Depois do deploy, sobraram 3 itens na tela (IOF R$ 2,15 e MP*MELIMAIS R$ 9,90 em "falta lançar",
+OpenCode R$ 55,43 em "sobra no app"). Medido com o motor real, eram duas coisas diferentes:
+
+1. **O motor lia a moeda errada.** A compra no exterior vem com `amount` na moeda original (USD
+   10,00) e o valor que de fato entra na fatura em `amountInAccountCurrency` (R$ 61,46). Comparando
+   com 10,00, o OpenCode casou com o estacionamento de R$ 10,00 e sobraram os dois lados.
+2. **Esse par falso arrastou o resto.** Com o estacionamento consumido pelo OpenCode, o
+   `BPG*Stacione` de R$ 10,00 casou com o MP*MELIMAIS de R$ 9,90 (tolerância de 10 centavos, regra
+   de valor), e o MELIMAIS da fatura ficou sem par.
+
+Correção: `valorEmBrl(t)` (usa `amountInAccountCurrency` quando existe) aplicada em `valorDe`, na
+soma de `foraDaCompetencia`, em `apresentarTransacao`, no total da fatura em `sincronizar` e no
+script de backfill. A linha de divergente passou a mostrar a moeda original (`USD 10,00`).
+
+Medido depois do deploy:
+
+| | antes | depois |
+|---|---|---|
+| total da fatura | R$ 13.050,77 | **R$ 13.102,23** |
+| falta lançar | 2 (R$ 12,05) | **1 (IOF R$ 2,15)** |
+| valor diferente | 0 | **1 (OpenCode R$ 61,46 x R$ 55,43, dif -6,03)** |
+| sobra no app | 1 (R$ 55,43) | **0** |
+| residual | -0,47 | -6,40 (o câmbio do OpenCode) |
+
+O que sobra na tela agora é verdade: o IOF de R$ 2,15 não tem lançamento no app, e o OpenCode foi
+lançado com cotação 5,5430 enquanto o banco cobrou 6,1460 (diferença de R$ 6,03 a decidir).
+
+

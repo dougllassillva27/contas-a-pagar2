@@ -104,10 +104,21 @@ function toleranciaPara(valorBanco) {
   return Math.max(TOLERANCIA_ABSOLUTA, Math.abs(valorBanco) * TOLERANCIA_RELATIVA);
 }
 
-function valorDe(item) {
+// Compra no exterior traz `amount` na moeda original (USD 10,00) e o valor que de
+// fato vai para a fatura em `amountInAccountCurrency` (R$ 61,46). Usar `amount`
+// fazia a compra em dólar casar com um estacionamento de R$ 10,00 e escondia o
+// câmbio: a fatura aparecia R$ 51,46 mais barata e o lançamento do app virava
+// "sobra" sem par.
+function valorEmBrl(item) {
   if (item == null) return 0;
+  const brl = Number(item.amountInAccountCurrency);
+  if (item.amountInAccountCurrency != null && Number.isFinite(brl) && brl !== 0) return brl;
   const bruto = item.amount != null ? item.amount : item.valor;
   return Number(bruto) || 0;
+}
+
+function valorDe(item) {
+  return valorEmBrl(item);
 }
 
 function dataDe(item) {
@@ -691,13 +702,14 @@ function foraDaCompetencia(transacoes = [], mes, ano) {
     const iso = String((t && t.date) || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso.slice(0, 7) === alvo) continue;
     quantidade += 1;
-    valor += Number(t.amount) || 0;
+    valor += valorDe(t);
   }
   return { quantidade, valor: Number(valor.toFixed(2)) };
 }
 
 module.exports = {
   conciliar,
+  valorEmBrl,
   competenciaDoVencimento,
   mesDominante,
   resolverRecorte,
