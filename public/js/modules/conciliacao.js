@@ -73,10 +73,10 @@ function porData(lista, campo) {
 
 // Uma linha do diff: descrição + selos à esquerda, valor à direita.
 // `sub` renderiza uma segunda linha (usada no rateio).
-function linha({ descricao, selos = [], valor, valorCor = '', sub = '', destaque = false }) {
+function linha({ descricao, selos = [], valor, valorCor = '', sub = '', destaque = false, dica = '' }) {
   return `<div class="conciliacao-linha${destaque ? ' conciliacao-linha-destaque' : ''}">
       <div class="conciliacao-esq">
-        <span class="conciliacao-desc" title="${escapeHTML(descricao)}">${escapeHTML(descricao)}</span>
+        <span class="conciliacao-desc" title="${escapeHTML(dica || descricao)}">${escapeHTML(descricao)}</span>
         ${selos.filter(Boolean).join('')}
       </div>
       <div class="conciliacao-dir"${valorCor ? ` style="color:${valorCor}"` : ''}>${valor}</div>
@@ -133,6 +133,7 @@ function render(dados) {
     if (residual) {
       residual.textContent = '-';
       residual.classList.remove('verde', 'vermelho', 'laranja');
+      residual.style.color = 'var(--text-secondary)';
     }
     return;
   }
@@ -159,6 +160,9 @@ function render(dados) {
     const sobra = Number(t.residual) || 0;
 
     residual.classList.remove('verde', 'vermelho', 'laranja');
+    // A cor vem do style, não da classe: o `color` inline do modals.ejs vencia a
+    // classe e o selo ficava sempre cinza, mesmo com pendência.
+    residual.style.color = 'var(--text-secondary)';
     if (pendencias > 0) {
       const partes = [];
       if (faltando) partes.push(`${faltando} cobrado no banco, falta lançar`);
@@ -167,14 +171,17 @@ function render(dados) {
       residual.textContent = `${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}`;
       residual.title = `Falta resolver: ${partes.join(' · ')}`;
       residual.classList.add('vermelho');
+      residual.style.color = 'var(--red)';
     } else if (Math.abs(sobra) < 0.5) {
       residual.textContent = 'conferido';
       residual.title = `Nada pendente. Diferença de centavos: ${brl(sobra)}`;
       residual.classList.add('verde');
+      residual.style.color = 'var(--green)';
     } else {
       residual.textContent = `diferença ${brl(sobra)}`;
       residual.title = 'Nenhuma cobrança sem par, mas a soma do app não fecha com a fatura';
       residual.classList.add('laranja');
+      residual.style.color = 'var(--orange)';
     }
   }
 
@@ -186,16 +193,34 @@ function render(dados) {
   // ---------- Coluna 1: a fatura e o fechamento ----------------------------
   // Com pendência aberta a linha não pode sair verde "Confere": o selo do topo já
   // está vermelho e a tela mostrava dois vereditos contraditórios.
-  const rotuloResidual = fechou
-    ? pendencias > 0
-      ? `Soma confere, com ${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}`
-      : 'Confere (centavos)'
-    : 'Diferença não explicada';
-  const corResidual = !fechou
-    ? 'var(--red)'
-    : pendencias > 0
-      ? 'var(--text-secondary)'
-      : 'var(--green)';
+  // E quando a diferença é exatamente a soma dos "valor diferente", ela está
+  // explicada: chamar de "não explicada" com o motivo logo ao lado ensina o
+  // usuário a ignorar o vermelho.
+  const somaDiferencas = (dados.divergentes || []).reduce((s, d) => s + (Number(d.diferenca) || 0), 0);
+  const divergentesQtd = (dados.resumo && dados.resumo.divergentes) || 0;
+  const explicadoPorDiferenca = !fechou && divergentesQtd > 0 && Math.abs(t.residual - somaDiferencas) < 0.5;
+  const centavosResidual = Number((t.residual - somaDiferencas).toFixed(2));
+
+  let rotuloResidual;
+  let corResidual;
+  if (explicadoPorDiferenca) {
+    rotuloResidual = `Diferença de ${divergentesQtd} ${divergentesQtd === 1 ? 'valor diferente' : 'valores diferentes'}`;
+    corResidual = 'var(--orange)';
+  } else if (!fechou) {
+    rotuloResidual = 'Diferença não explicada';
+    corResidual = 'var(--red)';
+  } else if (pendencias > 0) {
+    rotuloResidual = `Soma confere, com ${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}`;
+    corResidual = 'var(--text-secondary)';
+  } else {
+    rotuloResidual = 'Confere (centavos)';
+    corResidual = 'var(--green)';
+  }
+  const dicaResidual = explicadoPorDiferenca
+    ? `${brl(somaDiferencas)} em ${divergentesQtd} ${
+        divergentesQtd === 1 ? 'valor diferente' : 'valores diferentes'
+      } + ${brl(centavosResidual)} de centavos de parcela`
+    : '';
 
   const resumoLinhas = [
     linha({ descricao: 'Fatura aberta no banco', valor: brl(t.banco.total) }),
@@ -214,6 +239,7 @@ function render(dados) {
       valor: brl(t.residual),
       valorCor: corResidual,
       destaque: true,
+      dica: dicaResidual,
     }),
   ].join('');
 

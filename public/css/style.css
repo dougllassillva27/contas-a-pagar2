@@ -2183,6 +2183,8 @@ a:focus {
 
 #modalConciliacao #conciliacaoResidual {
   font-size: 1rem;
+  /* Cor base só até o JS pintar por estado; o inline do JS vence esta regra. */
+  color: var(--text-secondary);
 }
 
 #modalConciliacao .app-compare-label {
