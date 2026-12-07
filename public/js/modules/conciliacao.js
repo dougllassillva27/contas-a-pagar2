@@ -367,7 +367,8 @@ function render(dados) {
               : pill('não veio', 'vermelho');
         return linha({
           descricao: x.descricao,
-          selos: [pill(x.dono || 'eu', 'verde'), rotulo],
+          // A parcela (2/10) explica por que o item volta todo mês na fatura
+          selos: [pill(x.dono || 'eu', 'verde'), x.parcela ? pill(x.parcela, 'cinza') : '', rotulo],
           valor: brl(x.valor),
           valorCor: 'var(--text-secondary)',
         });

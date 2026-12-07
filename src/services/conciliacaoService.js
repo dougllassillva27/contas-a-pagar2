@@ -563,6 +563,11 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
       // para parcela também, que não tem cadastro de recorrência e antes caía
       // como "sobra" só por não ser recorrente.
       previstos.push({ app: l, recorrencia: null, situacao: 'previsto_no_ciclo' });
+    } else if (Number(l.totalparcelas) > 1 && Number(l.totalparcelas) < 99) {
+      // Parcela é cobrança agendada: a mesma compra volta na fatura todo mês, e o
+      // banco pode postar a parcela alguns dias depois da data do app. Ficar em
+      // "sobra no app" acusava de não lançado o que está lançado e é esperado.
+      previstos.push({ app: l, recorrencia: null, situacao: 'parcela_sem_cobranca' });
     } else {
       sobrandoApp.push(l);
     }

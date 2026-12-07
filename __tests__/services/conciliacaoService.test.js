@@ -781,4 +781,31 @@ describe('conciliar — cobrança com data futura', () => {
     expect(r.sobrandoApp).toHaveLength(1);
     expect(r.sobrandoApp[0].desativada).toBe(true);
   });
+
+  test('parcela sem par no banco vai para aguardando, não para sobra', () => {
+    const r = conciliar({
+      transacoes: [],
+      lancamentos: [
+        app('30/08 MP.MercadoLivre (cel pai)', 158, { venc: '2026-12-01', parcelaatual: 4, totalparcelas: 10 }),
+      ],
+      recorrencias: [],
+      hoje: '2026-12-07',
+    });
+
+    expect(r.sobrandoApp).toHaveLength(0);
+    expect(r.previstos).toHaveLength(1);
+    expect(r.previstos[0].situacao).toBe('parcela_sem_cobranca');
+  });
+
+  test('compra única sem par no banco continua sendo sobra', () => {
+    const r = conciliar({
+      transacoes: [],
+      lancamentos: [app('01/12 RESTAURANTE KAR', 50, { venc: '2026-12-01' })],
+      recorrencias: [],
+      hoje: '2026-12-07',
+    });
+
+    expect(r.previstos).toHaveLength(0);
+    expect(r.sobrandoApp).toHaveLength(1);
+  });
 });
