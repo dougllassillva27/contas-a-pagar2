@@ -368,7 +368,12 @@ function render(dados) {
   // banco leva de 1 a 3 dias nas compras (medido em 249 compras dele: 91% em até
   // 2 dias, 96% em até 3) e posta todas as parcelas do mês num dia só. O que
   // informa é o TEMPO de espera, mostrado em cada dia: "hoje", "ontem", "há 6 dias".
-  const listaEsperando = [...(dados.previstos || []), ...(dados.sobrando || [])];
+  // Só o que ele incluiu: compra única, sem parcela. Parcela e recorrência são
+  // compromissos que ele já conhece e que caem em lote todo mês - ficam no total
+  // como nota de rodapé, não como linha para vigiar.
+  const listaTudoEsperando = [...(dados.previstos || []), ...(dados.sobrando || [])];
+  const listaEsperando = listaTudoEsperando.filter((x) => !x.parcela);
+  const listaParcelasEsperando = listaTudoEsperando.filter((x) => x.parcela);
   const somaLista = (lista) => lista.reduce((s, x) => s + Number(x.valor || 0), 0);
 
   // Diferença em dias de calendário, não em horas: 01/12 lido às 18h de 07/12 são
@@ -420,12 +425,9 @@ function render(dados) {
             .map((x) =>
               linha({
                 descricao: x.descricao,
-                // parcela (4/10) explica por que o item volta todo mês; "sem parcela"
-                // avisa que é compra única, que não entra no lote das parcelas
-                selos: [
-                  pill(x.dono || 'eu', 'verde'),
-                  x.parcela ? pill(x.parcela, 'cinza') : pill('sem parcela', 'cinza'),
-                ],
+                // todas as linhas aqui são compra única: a pílula "sem parcela" seria
+                // repetida em cada uma, então só o dono aparece
+                selos: [pill(x.dono || 'eu', 'verde')],
                 valor: brl(x.valor),
                 valorCor: 'var(--text-secondary)',
               })
@@ -436,19 +438,29 @@ function render(dados) {
   })();
 
   const loteChegou = Boolean(dados.fatura && dados.fatura.loteParcelasChegou);
-  const explicacaoFaltaAparecer = loteChegou
-    ? 'Você lançou e o banco ainda não mostrou. Compra no cartão leva de 1 a 3 dias para aparecer na fatura.'
-    : 'Você lançou e o banco ainda não mostrou. Compra leva de 1 a 3 dias, e as parcelas do mês caem todas num dia só, que ainda não chegou.';
+  const explicacaoFaltaAparecer =
+    'Compras que você incluiu e o banco ainda não mostrou. Compra no cartão leva de 1 a 3 dias para aparecer na fatura.';
+
+  // As parcelas continuam no total do servidor, mas fora da lista: é compromisso que
+  // ele já conhece e que cai em lote todo mês. A nota diz quantas são e quanto somam.
+  const notaParcelas = listaParcelasEsperando.length
+    ? `<p class="conciliacao-nota">${listaParcelasEsperando.length} ${
+        listaParcelasEsperando.length === 1 ? 'parcela' : 'parcelas'
+      } do mês (${brl(somaLista(listaParcelasEsperando))}) não aparecem nesta lista</p>`
+    : '';
 
   const colFaltaAparecer = coluna({
     titulo: '🟨 Falta aparecer na fatura',
     itens: listaEsperando,
     cor: 'var(--orange)',
-    vazio: 'Tudo o que você lançou já apareceu na fatura ✓',
+    vazio: 'Nenhuma compra sua esperando aparecer ✓',
     explicacao: explicacaoFaltaAparecer,
-    corpo: listaEsperando.length
-      ? `<details class="conciliacao-bloco"><summary class="conciliacao-ver">ver os ${listaEsperando.length}, por dia</summary>${linhasEsperando}</details>`
-      : '',
+    corpo: [
+      listaEsperando.length
+        ? `<details class="conciliacao-bloco"><summary class="conciliacao-ver">ver os ${listaEsperando.length}, por dia</summary>${linhasEsperando}</details>`
+        : '',
+      notaParcelas,
+    ].join(''),
   });
 
   // ---------- Coluna 4: rateios --------------------------------------------
