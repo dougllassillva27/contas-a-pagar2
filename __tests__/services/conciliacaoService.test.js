@@ -226,7 +226,7 @@ describe('conciliar — ciclo e recorrência', () => {
   test('recorrência com dia de cobrança no futuro = previsto, não fantasma', () => {
     const r = conciliar({
       transacoes: [],
-      lancamentos: [app('Claro Flex dia 19', 49.99)],
+      lancamentos: [app('Claro Flex dia 19', 49.99, { venc: '2026-11-19' })],
       recorrencias,
       hoje: '2026-11-13',
     });
@@ -321,7 +321,7 @@ describe('conciliar — recorrência legada (parcela 99)', () => {
     ];
     const r = conciliar({
       transacoes: [],
-      lancamentos: [app('Todo dia 24 - Claro Flex', 19.99, { dono: 'Morr', parcelaatual: 12, totalparcelas: 99 })],
+      lancamentos: [app('Todo dia 24 - Claro Flex', 19.99, { dono: 'Morr', parcelaatual: 12, totalparcelas: 99, venc: '2026-11-25' })],
       recorrencias,
       hoje: '2026-11-13',
     });
@@ -550,6 +550,8 @@ describe('conciliar — recorrência precisa de âncora concreta', () => {
       recorrencias: [
         { id: 9, descricao: 'Claro Flex mãe', valorTotal: 49.99, diaCobranca: 21, ativo: true, participantes: [{ dono: 'Mãe', valor: 49.99 }] },
       ],
+      // antes do vencimento: a cobrança ainda vai cair
+      hoje: '2026-11-10',
     });
 
     expect(r.previstos).toHaveLength(1);

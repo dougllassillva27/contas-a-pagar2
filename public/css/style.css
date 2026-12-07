@@ -1940,6 +1940,42 @@ a:focus {
   letter-spacing: 0;
 }
 
+/* Subseção recolhível (o que ainda vai cair) e cabeçalho de grupo por dia */
+.conciliacao-bloco > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.conciliacao-bloco > summary::-webkit-details-marker {
+  display: none;
+}
+
+.conciliacao-bloco > summary::before {
+  content: '▸';
+  margin-right: 2px;
+  font-size: 0.7rem;
+}
+
+.conciliacao-bloco[open] > summary::before {
+  content: '▾';
+}
+
+.conciliacao-grupo-cab {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 8px 0 2px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.07);
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.conciliacao-grupo-cab .conciliacao-total {
+  margin-left: auto;
+}
+
 /* Telas médias: 2 colunas; celular: 1 */
 @media (max-width: 1250px) {
   .conciliacao-grid {

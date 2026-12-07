@@ -352,28 +352,61 @@ function render(dados) {
   });
 
   // ---------- Coluna 3: aguardando cobrança --------------------------------
+  // Duas seções: o que já deveria ter caído (curto, precisa de olho) e o que
+  // ainda vai cair (longo, recolhido). Aberta, a coluna chegava a 59 linhas,
+  // quase todas parcelas do mesmo lote de vencimento.
+  const listaPrevistos = dados.previstos || [];
+  const listaNaoVeio = listaPrevistos.filter((x) => x.situacao !== 'previsto_no_ciclo');
+  const listaVaiCair = listaPrevistos.filter((x) => x.situacao === 'previsto_no_ciclo');
+  const somaLista = (lista) => lista.reduce((s, x) => s + Number(x.valor || 0), 0);
+
+  // Agrupa por dia de vencimento: o dia só aparece no cabeçalho do grupo, então
+  // a linha fica curta e 23 itens do dia 10 não viram 23 datas repetidas.
+  const linhasPorData = (lista) => {
+    const grupos = new Map();
+    for (const x of lista.slice().sort((a, b) => chaveData(a.venc) - chaveData(b.venc))) {
+      const dia = String(x.venc || '').slice(0, 5) || 'sem data';
+      if (!grupos.has(dia)) grupos.set(dia, []);
+      grupos.get(dia).push(x);
+    }
+    return [...grupos.entries()]
+      .map(
+        ([dia, itens]) =>
+          `<div class="conciliacao-grupo-cab"><span>${dia}</span><span class="conciliacao-contador">${itens.length}</span><span class="conciliacao-total">${brl(
+            somaLista(itens)
+          )}</span></div>` +
+          itens
+            .map((x) =>
+              linha({
+                descricao: x.descricao,
+                selos: [pill(x.dono || 'eu', 'verde'), x.parcela ? pill(x.parcela, 'cinza') : ''],
+                valor: brl(x.valor),
+                valorCor: 'var(--text-secondary)',
+              })
+            )
+            .join('')
+      )
+      .join('');
+  };
+
+  const blocoNaoVeio = listaNaoVeio.length
+    ? `<div class="conciliacao-sub-cab" title="Venceu no app e o banco ainda não cobrou">🔴 Não veio <span class="conciliacao-contador">${
+        listaNaoVeio.length
+      }</span><span class="conciliacao-total">${brl(somaLista(listaNaoVeio))}</span></div>${linhasPorData(listaNaoVeio)}`
+    : '';
+  // Recolhido por padrão: é o resto do ciclo, não pendência para resolver agora
+  const blocoVaiCair = listaVaiCair.length
+    ? `<details class="conciliacao-bloco"><summary class="conciliacao-sub-cab" title="Cobranças que ainda vão cair até o fechamento do ciclo">🕒 Vai cair <span class="conciliacao-contador">${
+        listaVaiCair.length
+      }</span><span class="conciliacao-total">${brl(somaLista(listaVaiCair))}</span></summary>${linhasPorData(listaVaiCair)}</details>`
+    : '';
+
   const colPrevistos = coluna({
     titulo: '⏳ Aguardando cobrança',
-    itens: dados.previstos,
+    itens: listaPrevistos,
     cor: 'var(--text-secondary)',
-    vazio: 'Nada pendente neste ciclo',
-    corpo: porData(dados.previstos, 'venc')
-      .map((x) => {
-        const rotulo =
-          x.situacao === 'previsto_no_ciclo'
-            ? pill('vai cair', 'azul')
-            : x.situacao === 'sem_dia_cadastrado'
-              ? pill('sem dia', 'cinza')
-              : pill('não veio', 'vermelho');
-        return linha({
-          descricao: x.descricao,
-          // A parcela (2/10) explica por que o item volta todo mês na fatura
-          selos: [pill(x.dono || 'eu', 'verde'), x.parcela ? pill(x.parcela, 'cinza') : '', rotulo],
-          valor: brl(x.valor),
-          valorCor: 'var(--text-secondary)',
-        });
-      })
-      .join(''),
+    vazio: 'Nada pendente neste ciclo ✓',
+    corpo: blocoNaoVeio + blocoVaiCair,
   });
 
   // ---------- Coluna 4: rateios --------------------------------------------

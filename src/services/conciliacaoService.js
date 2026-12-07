@@ -264,7 +264,6 @@ function recorrenciaDoLancamento(lancamento, recorrencias) {
  * @param {Date|string} entrada.hoje   data de referência (default: agora)
  */
 function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje = new Date() } = {}) {
-  const diaHoje = typeof hoje === 'string' ? Number(String(hoje).slice(8, 10)) : new Date(hoje).getDate();
 
   // Pagamento de fatura não é compra: sai do confronto. Créditos/estornos (negativos)
   // ficam, porque o app também lança estornos negativos e os dois precisam se encontrar.
@@ -544,25 +543,19 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
     if (l._valor < 0) continue; // já classificados como estorno
     const recorrencia = recorrenciaDoLancamento(l, recorrencias);
     const venc = String(l.venc || l.date || l._data || '').slice(0, 10);
-    if (recorrencia && recorrencia.ativo !== false) {
-      const dia = Number(recorrencia.diaCobranca || recorrencia.dia_cobranca || 0);
-      previstos.push({
-        app: l,
-        recorrencia,
-        // dia cadastrado no futuro = ainda vai cair neste ciclo (não é erro)
-        // dia já passado sem cobrança = possível falha/cancelamento
-        // sem dia cadastrado = não dá para julgar, só mostrar
-        situacao: !dia ? 'sem_dia_cadastrado' : dia > diaHoje ? 'previsto_no_ciclo' : 'recorrencia_sem_cobranca',
-      });
-    } else if (recorrencia && recorrencia.ativo === false) {
+    // A data do próprio lançamento manda: é ela que diz se a cobrança ainda vai
+    // cair ou se já deveria ter caído. O dia cadastrado na recorrência divergia
+    // do lançamento e fazia item com vencimento 10/12 aparecer como "sem dia"
+    // ou como "não veio".
+    const futuro = Boolean(venc) && venc > hojeISO;
+    if (recorrencia && recorrencia.ativo === false) {
       // recorrência desativada: o lançamento do mês ficou órfão - mostra como
       // "sobra no app" em vez de fingir que ainda é previsto
       sobrandoApp.push({ ...l, desativada: true });
-    } else if (venc && venc > hojeISO) {
-      // Cobrança com data futura dentro do ciclo aberto: ainda vai cair. Vale
-      // para parcela também, que não tem cadastro de recorrência e antes caía
-      // como "sobra" só por não ser recorrente.
-      previstos.push({ app: l, recorrencia: null, situacao: 'previsto_no_ciclo' });
+    } else if (futuro) {
+      previstos.push({ app: l, recorrencia: recorrencia || null, situacao: 'previsto_no_ciclo' });
+    } else if (recorrencia) {
+      previstos.push({ app: l, recorrencia, situacao: 'recorrencia_sem_cobranca' });
     } else if (Number(l.totalparcelas) > 1 && Number(l.totalparcelas) < 99) {
       // Parcela é cobrança agendada: a mesma compra volta na fatura todo mês, e o
       // banco pode postar a parcela alguns dias depois da data do app. Ficar em
