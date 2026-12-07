@@ -262,32 +262,23 @@ function render(dados) {
     : '';
 
   // ---------- Topo: três números que fecham uma conta -----------------------
-  // Antes o terceiro era "Diferença", e ler 446,90, 7.228,56 e 0,00 lado a lado não
-  // dizia nada: parecia que os números não tinham relação. Agora a leitura é uma
-  // soma: o que o banco já mostrou + o que ainda não apareceu = o que você lançou.
+  // Sem nota embaixo: ele pediu para tirar os textos ("6% do ciclo", "63 lançamentos").
+  // E "Você lançou" virou "Total lançado": o valor inclui rateio entre Mãe, Casa, Vô,
+  // então não é só o que ele gastou.
   const totalFaltaAparecer = Number(t.app.previsto || 0) + Number(t.app.sobrando || 0);
-  const quantidadeFalta = previstosQtd + Number((dados.resumo && dados.resumo.sobrando) || 0);
-  const pctCiclo = t.app.total > 0 ? Math.round((t.banco.total / t.app.total) * 100) : 0;
 
   const tiles = `<div class="conciliacao-tiles">
       <div class="conciliacao-tile" title="O cartão já cobrou ${t.banco.quantidade} compras neste ciclo">
         <div class="conciliacao-tile-rotulo">Já apareceu na fatura</div>
         <div class="conciliacao-tile-valor">${brl(t.banco.total)}</div>
-        <div class="conciliacao-tile-nota">${t.banco.quantidade} ${
-          t.banco.quantidade === 1 ? 'compra' : 'compras'
-        } do banco · ${pctCiclo}% do ciclo</div>
       </div>
       <div class="conciliacao-tile" title="Lançamentos seus que o banco ainda não mostrou">
         <div class="conciliacao-tile-rotulo">Ainda não apareceu</div>
         <div class="conciliacao-tile-valor">${brl(totalFaltaAparecer)}</div>
-        <div class="conciliacao-tile-nota">${quantidadeFalta} ${
-          quantidadeFalta === 1 ? 'lançamento' : 'lançamentos'
-        } seus</div>
       </div>
-      <div class="conciliacao-tile" title="Total lançado por você neste mês">
-        <div class="conciliacao-tile-rotulo">Você lançou</div>
+      <div class="conciliacao-tile" title="Total lançado no mês, somando você e o rateio das outras pessoas">
+        <div class="conciliacao-tile-rotulo">Total lançado</div>
         <div class="conciliacao-tile-valor">${brl(t.app.total)}</div>
-        <div class="conciliacao-tile-nota">${t.app.quantidade} lançamentos no mês</div>
       </div>
     </div>`;
 
@@ -296,8 +287,26 @@ function render(dados) {
   const fora = (dados.fatura && dados.fatura.foraDaCompetencia) || {};
   const foraQtd = Math.max(0, Number(fora.quantidade) || 0);
 
+  // "3 de 4 casadas" não dizia qual era a 4ª (era o rateio). Agora a linha abre a
+  // conta por resultado: casadas, rateadas, valor diferente e sem par.
+  const somaRateios = (dados.rateios || []).reduce((s, r) => s + Number(r.valor || 0), 0);
+  const partesCobrancas = [
+    `${dados.resumo.casados} ${dados.resumo.casados === 1 ? 'casada' : 'casadas'}`,
+    Number(dados.resumo.rateios)
+      ? `${dados.resumo.rateios} ${Number(dados.resumo.rateios) === 1 ? 'rateada' : 'rateadas'} (${brl(somaRateios)})`
+      : '',
+    Number(dados.resumo.divergentes)
+      ? `${dados.resumo.divergentes} com valor diferente`
+      : '',
+    faltando ? `${faltando} sem par` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   const rodape = `<div class="conciliacao-rodape">
-      <span>${dados.resumo.casados} de ${t.banco.quantidade} cobranças casadas</span>
+      <span ${faltando ? 'style="color:var(--red)"' : ''}>${t.banco.quantidade} ${
+        t.banco.quantidade === 1 ? 'cobrança' : 'cobranças'
+      } do banco: ${partesCobrancas}</span>
       ${conferidosQtd ? `<span>✓ ${conferidosQtd} ${conferidosQtd === 1 ? 'conferida' : 'conferidas'}</span>` : ''}
       <span style="color:${corResidual}" title="${escapeHTML(
         dicaResidual || rotuloResidual

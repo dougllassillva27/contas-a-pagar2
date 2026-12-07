@@ -1896,11 +1896,6 @@ a:focus {
   font-variant-numeric: tabular-nums;
 }
 
-.conciliacao-tile-nota {
-  font-size: 0.7rem;
-  color: var(--text-secondary);
-}
-
 .conciliacao-rodape {
   display: flex;
   flex-wrap: wrap;
