@@ -539,6 +539,10 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
   const previstos = [];
   // Data de hoje no formato do app (YYYY-MM-DD) para saber se a cobrança é futura
   const hojeISO = String(typeof hoje === 'string' ? hoje : new Date(hoje).toISOString()).slice(0, 10);
+  // Lote de parcelas do ciclo: existe alguma transação de parcela já postada no
+  // cache? O banco posta todas as parcelas do mês no mesmo dia, então enquanto o
+  // lote não chega nenhuma parcela está atrasada - todas esperam o lote.
+  const loteParcelasChegou = transacoes.some((t) => Number(t && t.creditCardMetadata && t.creditCardMetadata.totalInstallments) > 1);
   for (const l of sobrasApp) {
     if (l._valor < 0) continue; // já classificados como estorno
     const recorrencia = recorrenciaDoLancamento(l, recorrencias);
@@ -547,7 +551,20 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
     // cair ou se já deveria ter caído. O dia cadastrado na recorrência divergia
     // do lançamento e fazia item com vencimento 10/12 aparecer como "sem dia"
     // ou como "não veio".
-    const futuro = Boolean(venc) && venc > hojeISO;
+    // Quando a recorrência tem dia cadastrado no mês, vale o MAIS TARDIO dos dois:
+    // medido 07/12/2026 num "Claro Flex dia 08" com venc 07/12 - o lançamento é
+    // datado um dia antes do dia da cobrança e parecia vencido.
+    let vencEfetivo = venc;
+    if (recorrencia) {
+      const dia = Number(recorrencia.diaCobranca || recorrencia.dia_cobranca || 0);
+      if (dia > 0 && hojeISO.length >= 10) {
+        const [ano, mes] = hojeISO.split('-').map(Number);
+        const ultimoDia = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+        const doMes = `${hojeISO.slice(0, 7)}-${String(Math.min(dia, ultimoDia)).padStart(2, '0')}`;
+        if (doMes > vencEfetivo) vencEfetivo = doMes;
+      }
+    }
+    const futuro = Boolean(vencEfetivo) && vencEfetivo > hojeISO;
     if (recorrencia && recorrencia.ativo === false) {
       // recorrência desativada: o lançamento do mês ficou órfão - mostra como
       // "sobra no app" em vez de fingir que ainda é previsto
@@ -558,9 +575,14 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
       previstos.push({ app: l, recorrencia, situacao: 'recorrencia_sem_cobranca' });
     } else if (Number(l.totalparcelas) > 1 && Number(l.totalparcelas) < 99) {
       // Parcela é cobrança agendada: a mesma compra volta na fatura todo mês, e o
-      // banco pode postar a parcela alguns dias depois da data do app. Ficar em
-      // "sobra no app" acusava de não lançado o que está lançado e é esperado.
-      previstos.push({ app: l, recorrencia: null, situacao: 'parcela_sem_cobranca' });
+      // banco posta o lote de parcelas alguns dias depois da data do app. Se o lote
+      // deste ciclo ainda não chegou, ela está esperando ("vai cair"); se já chegou
+      // e ela não aparece, aí sim está atrasada.
+      previstos.push({
+        app: l,
+        recorrencia: null,
+        situacao: loteParcelasChegou ? 'parcela_sem_cobranca' : 'previsto_no_ciclo',
+      });
     } else {
       sobrandoApp.push(l);
     }
@@ -612,6 +634,10 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
     // parcela e divergência de valor). Perto de zero = fatura conferida.
     residual: Number((appTotal - esperadoNoApp).toFixed(2)),
     conciliado: faltandoApp.length === 0 && sobrandoApp.length === 0 && divergentes.length === 0,
+    // O banco posta as parcelas do mês todas num dia só (medido no cartão do Douglas:
+    // 31/08 = 53 parcelas, 01/10 = 46, 30/10 = 41). Enquanto esse lote não aparece no
+    // ciclo, parcela sem par está esperando, não atrasada.
+    loteParcelasChegou,
     casados,
     rateios,
     divergentes,

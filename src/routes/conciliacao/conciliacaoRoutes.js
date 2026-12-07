@@ -106,7 +106,9 @@ function montarResposta(diff, meta) {
     configurado: meta.configurado,
     estado: meta.estado || 'ok',
     cartao: meta.cartao,
-    fatura: meta.fatura,
+    // loteParcelasChegou: o banco posta as parcelas do mês num dia só; enquanto o
+    // lote deste ciclo não aparece, parcela sem par está esperando, não atrasada.
+    fatura: { ...meta.fatura, loteParcelasChegou: Boolean(diff.loteParcelasChegou) },
     atualizadoEm: meta.atualizadoEm,
     totais: {
       banco: diff.banco,

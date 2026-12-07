@@ -427,6 +427,21 @@ function render(dados) {
     const s = String(chaves[0]);
     return `${s.slice(6, 8)}/${s.slice(4, 6)}`;
   };
+  const primeiroVenc = (lista) => {
+    const chaves = lista.map((x) => chaveData(x.venc)).filter(Boolean).sort((a, b) => a - b);
+    if (!chaves.length) return '';
+    const s = String(chaves[0]);
+    return `${s.slice(6, 8)}/${s.slice(4, 6)}`;
+  };
+  const faixaVaiCair = (() => {
+    const de = primeiroVenc(listaVaiCair);
+    const ate = ultimoVenc(listaVaiCair);
+    if (!de || !ate) return '';
+    return de === ate ? `em ${ate}` : `de ${de} a ${ate}`;
+  })();
+  // O banco posta as parcelas do mês num dia só. Enquanto o lote deste ciclo não
+  // chega, parcela com data passada não está atrasada - está esperando o lote.
+  const loteChegou = Boolean(dados.fatura && dados.fatura.loteParcelasChegou);
 
   // Recolhidos por padrão: aberta, a lista de 59 virava uma parede que ninguém lê
   const blocoJaVenceu = listaJaVenceu.length
@@ -439,18 +454,23 @@ function render(dados) {
   const blocoVaiCair = listaVaiCair.length
     ? `<details class="conciliacao-bloco"><summary class="conciliacao-sub-cab" title="Cobranças que ainda vão cair até o fechamento do ciclo">📅 Vai cair <span class="conciliacao-contador">${
         listaVaiCair.length
-      }</span><span class="conciliacao-hint">até ${ultimoVenc(listaVaiCair)}</span><span class="conciliacao-total">${brl(
+      }</span><span class="conciliacao-hint">${faixaVaiCair}</span><span class="conciliacao-total">${brl(
         somaLista(listaVaiCair)
       )}</span></summary>${linhasPorData(listaVaiCair)}</details>`
     : '<p class="conciliacao-vazio">Nenhuma cobrança prevista para o resto do ciclo ✓</p>';
+
+  // Quando o lote do mês ainda não chegou, nenhuma parcela está "vencida": todas
+  // esperam o mesmo dia de postagem do banco. A frase muda para dizer isso.
+  const explicacaoFaltaCair = loteChegou
+    ? 'Você lançou e o cartão ainda não cobrou. O banco pode levar alguns dias para postar.'
+    : 'Você lançou e o cartão ainda não cobrou. O banco posta as parcelas do mês todas num dia só, e o lote deste mês ainda não chegou.';
 
   const colFaltaCair = coluna({
     titulo: '🟨 Falta cair no banco',
     itens: [...listaJaVenceu, ...listaVaiCair],
     cor: 'var(--orange)',
     vazio: 'Nada esperando o banco ✓',
-    explicacao:
-      'Você lançou e o cartão ainda não cobrou. No meio do ciclo é normal: o banco posta em lote, com alguns dias de atraso.',
+    explicacao: explicacaoFaltaCair,
     corpo: blocoJaVenceu + blocoVaiCair,
   });
 

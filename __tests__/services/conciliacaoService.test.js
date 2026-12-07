@@ -786,7 +786,10 @@ describe('conciliar — cobrança com data futura', () => {
 
   test('parcela sem par no banco vai para aguardando, não para sobra', () => {
     const r = conciliar({
-      transacoes: [],
+      // o lote de parcelas do ciclo já chegou (uma parcela postada no cache)
+      transacoes: [
+        banco('LOJA X PARCELA 3/6', 100, { creditCardMetadata: { installmentNumber: 3, totalInstallments: 6 } }),
+      ],
       lancamentos: [
         app('30/08 MP.MercadoLivre (cel pai)', 158, { venc: '2026-12-01', parcelaatual: 4, totalparcelas: 10 }),
       ],
@@ -797,6 +800,41 @@ describe('conciliar — cobrança com data futura', () => {
     expect(r.sobrandoApp).toHaveLength(0);
     expect(r.previstos).toHaveLength(1);
     expect(r.previstos[0].situacao).toBe('parcela_sem_cobranca');
+    expect(r.loteParcelasChegou).toBe(true);
+  });
+
+  test('sem o lote de parcelas do mês, parcela com data passada só está esperando', () => {
+    const r = conciliar({
+      // ciclo sem nenhuma parcela postada: o banco ainda não mandou o lote do mês
+      transacoes: [banco('RESTAURANTE KARATEMAKI', 187)],
+      lancamentos: [
+        app('30/08 MP.MercadoLivre (cel pai)', 158, { venc: '2026-12-01', parcelaatual: 4, totalparcelas: 10 }),
+      ],
+      recorrencias: [],
+      hoje: '2026-12-07',
+    });
+
+    expect(r.sobrandoApp).toHaveLength(0);
+    expect(r.previstos).toHaveLength(1);
+    // data já passou, mas sem lote não há atraso: é o mesmo lote que vai postar todas
+    expect(r.previstos[0].situacao).toBe('previsto_no_ciclo');
+    expect(r.loteParcelasChegou).toBe(false);
+  });
+
+  test('recorrência datada um dia antes do dia da cobrança ainda vai cair', () => {
+    const r = conciliar({
+      transacoes: [banco('RESTAURANTE KARATEMAKI', 187)],
+      // lançamento com venc 07/12 mas o cadastro cobra no dia 8: hoje é 07/12
+      lancamentos: [app('Claro Flex - Lorenzo dia 08', 17.45, { venc: '2026-12-07', dono: 'Morr' })],
+      recorrencias: [
+        { id: 3, descricao: 'Claro Flex - Lorenzo', valorTotal: 17.45, diaCobranca: 8, ativo: true, participantes: [] },
+      ],
+      hoje: '2026-12-07',
+    });
+
+    expect(r.sobrandoApp).toHaveLength(0);
+    expect(r.previstos).toHaveLength(1);
+    expect(r.previstos[0].situacao).toBe('previsto_no_ciclo');
   });
 
   test('compra única sem par no banco continua sendo sobra', () => {
