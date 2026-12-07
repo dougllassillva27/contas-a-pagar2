@@ -362,23 +362,48 @@ function render(dados) {
     corpo: corpoForaDoApp,
   });
 
-  // ---------- Coluna 3: o app tem e o banco ainda não cobrou ---------------
-  // Uma coluna para as duas coisas que ele via separadas ("Sobra no app" e
-  // "Aguardando cobrança"): as duas são o mesmo assunto, o app esperando o banco.
-  // Dentro dela, dois grupos: já venceu (o banco atrasou) e vai cair (futuro).
-  const listaPrevistos = dados.previstos || [];
-  const listaVaiCair = listaPrevistos.filter((x) => x.situacao === 'previsto_no_ciclo');
-  const listaJaVenceu = [
-    ...listaPrevistos.filter((x) => x.situacao !== 'previsto_no_ciclo'),
-    ...(dados.sobrando || []),
-  ];
+  // ---------- Coluna 3: o app tem e o banco ainda não mostrou na fatura -------
+  // Tudo o que cai aqui é a mesma coisa: você lançou e o banco ainda não mostrou.
+  // Não existe "já venceu" nem "vai cair": data passada não é veredito, porque o
+  // banco leva de 1 a 3 dias nas compras (medido em 249 compras dele: 91% em até
+  // 2 dias, 96% em até 3) e posta todas as parcelas do mês num dia só. O que
+  // informa é o TEMPO de espera, mostrado em cada dia: "hoje", "ontem", "há 6 dias".
+  const listaEsperando = [...(dados.previstos || []), ...(dados.sobrando || [])];
   const somaLista = (lista) => lista.reduce((s, x) => s + Number(x.valor || 0), 0);
 
-  // Agrupa por dia de vencimento: o dia aparece uma vez no cabeçalho do grupo, então
-  // 23 itens do dia 10 não repetem a data 23 vezes.
-  const linhasPorData = (lista) => {
+  // Diferença em dias de calendário, não em horas: 01/12 lido às 18h de 07/12 são
+  // 6 dias, e não 7 por causa do arredondamento.
+  const diasDesde = (chave) => {
+    if (!chave) return null;
+    const s = String(chave);
+    const hoje = new Date();
+    const alvo = Date.UTC(Number(s.slice(0, 4)), Number(s.slice(4, 6)) - 1, Number(s.slice(6, 8)));
+    const agora = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    return Math.round((agora - alvo) / 86400000);
+  };
+  const rotuloIdade = (chave) => {
+    const d = diasDesde(chave);
+    if (d == null) return '';
+    if (d === 0) return 'hoje';
+    if (d === 1) return 'ontem';
+    if (d === -1) return 'amanhã';
+    if (d > 1) return `há ${d} dias`;
+    return `em ${Math.abs(d)} dias`;
+  };
+
+  // Ordem: primeiro o que já era para estar na fatura (hoje, ontem, há 2 dias...),
+  // depois o que ainda vai aparecer (amanhã, em 3 dias...). Assim a leitura de cima
+  // para baixo é "quanto tempo esperando", e não uma mistura de passado e futuro.
+  const posicaoNaOrdem = (x) => {
+    const d = diasDesde(chaveData(x.venc));
+    if (d == null) return 9999;
+    return d >= 0 ? d : 1000 + Math.abs(d);
+  };
+  const linhasEsperando = (() => {
     const grupos = new Map();
-    for (const x of lista.slice().sort((a, b) => chaveData(a.venc) - chaveData(b.venc))) {
+    for (const x of listaEsperando
+      .slice()
+      .sort((a, b) => posicaoNaOrdem(a) - posicaoNaOrdem(b) || chaveData(b.venc) - chaveData(a.venc))) {
       const dia = String(x.venc || '').slice(0, 5) || 'sem data';
       if (!grupos.has(dia)) grupos.set(dia, []);
       grupos.get(dia).push(x);
@@ -386,7 +411,9 @@ function render(dados) {
     return [...grupos.entries()]
       .map(
         ([dia, itens]) =>
-          `<div class="conciliacao-grupo-cab"><span>${dia}</span><span class="conciliacao-contador">${itens.length}</span><span class="conciliacao-total">${brl(
+          `<div class="conciliacao-grupo-cab"><span>${dia}</span><span class="conciliacao-idade">${rotuloIdade(
+            chaveData(itens[0].venc)
+          )}</span><span class="conciliacao-contador">${itens.length}</span><span class="conciliacao-total">${brl(
             somaLista(itens)
           )}</span></div>` +
           itens
@@ -394,7 +421,7 @@ function render(dados) {
               linha({
                 descricao: x.descricao,
                 // parcela (4/10) explica por que o item volta todo mês; "sem parcela"
-                // avisa que é compra única, que pode nunca cair
+                // avisa que é compra única, que não entra no lote das parcelas
                 selos: [
                   pill(x.dono || 'eu', 'verde'),
                   x.parcela ? pill(x.parcela, 'cinza') : pill('sem parcela', 'cinza'),
@@ -406,72 +433,22 @@ function render(dados) {
             .join('')
       )
       .join('');
-  };
-
-  // "há quantos dias venceu" responde a única pergunta que ele faz nessa lista
-  const diasAtraso = (lista) => {
-    const chaves = lista.map((x) => chaveData(x.venc)).filter(Boolean).sort((a, b) => a - b);
-    if (!chaves.length) return '';
-    const s = String(chaves[0]);
-    // Comparação por dia de calendário: com Date.now() puro, um vencimento de 01/12
-    // lido às 17h de 07/12 virava "há 7 dias" por causa do arredondamento.
-    const hoje = new Date();
-    const vencMs = Date.UTC(Number(s.slice(0, 4)), Number(s.slice(4, 6)) - 1, Number(s.slice(6, 8)));
-    const hojeMs = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-    const dias = Math.max(0, Math.round((hojeMs - vencMs) / 86400000));
-    return dias === 1 ? 'há 1 dia' : `há ${dias} dias`;
-  };
-  const ultimoVenc = (lista) => {
-    const chaves = lista.map((x) => chaveData(x.venc)).filter(Boolean).sort((a, b) => b - a);
-    if (!chaves.length) return '';
-    const s = String(chaves[0]);
-    return `${s.slice(6, 8)}/${s.slice(4, 6)}`;
-  };
-  const primeiroVenc = (lista) => {
-    const chaves = lista.map((x) => chaveData(x.venc)).filter(Boolean).sort((a, b) => a - b);
-    if (!chaves.length) return '';
-    const s = String(chaves[0]);
-    return `${s.slice(6, 8)}/${s.slice(4, 6)}`;
-  };
-  const faixaVaiCair = (() => {
-    const de = primeiroVenc(listaVaiCair);
-    const ate = ultimoVenc(listaVaiCair);
-    if (!de || !ate) return '';
-    return de === ate ? `em ${ate}` : `de ${de} a ${ate}`;
   })();
-  // O banco posta as parcelas do mês num dia só. Enquanto o lote deste ciclo não
-  // chega, parcela com data passada não está atrasada - está esperando o lote.
+
   const loteChegou = Boolean(dados.fatura && dados.fatura.loteParcelasChegou);
+  const explicacaoFaltaAparecer = loteChegou
+    ? 'Você lançou e o banco ainda não mostrou. Compra no cartão leva de 1 a 3 dias para aparecer na fatura.'
+    : 'Você lançou e o banco ainda não mostrou. Compra leva de 1 a 3 dias, e as parcelas do mês caem todas num dia só, que ainda não chegou.';
 
-  // Recolhidos por padrão: aberta, a lista de 59 virava uma parede que ninguém lê
-  const blocoJaVenceu = listaJaVenceu.length
-    ? `<details class="conciliacao-bloco"><summary class="conciliacao-sub-cab" title="Venceu no app e o banco ainda não postou. O banco costuma postar em lote, com alguns dias de atraso.">⏰ Já venceu <span class="conciliacao-contador">${
-        listaJaVenceu.length
-      }</span><span class="conciliacao-hint">o mais antigo ${diasAtraso(listaJaVenceu)}</span><span class="conciliacao-total">${brl(
-        somaLista(listaJaVenceu)
-      )}</span></summary>${linhasPorData(listaJaVenceu)}</details>`
-    : '';
-  const blocoVaiCair = listaVaiCair.length
-    ? `<details class="conciliacao-bloco"><summary class="conciliacao-sub-cab" title="Cobranças que ainda vão cair até o fechamento do ciclo">📅 Vai cair <span class="conciliacao-contador">${
-        listaVaiCair.length
-      }</span><span class="conciliacao-hint">${faixaVaiCair}</span><span class="conciliacao-total">${brl(
-        somaLista(listaVaiCair)
-      )}</span></summary>${linhasPorData(listaVaiCair)}</details>`
-    : '<p class="conciliacao-vazio">Nenhuma cobrança prevista para o resto do ciclo ✓</p>';
-
-  // Quando o lote do mês ainda não chegou, nenhuma parcela está "vencida": todas
-  // esperam o mesmo dia de postagem do banco. A frase muda para dizer isso.
-  const explicacaoFaltaCair = loteChegou
-    ? 'Você lançou e o cartão ainda não cobrou. O banco pode levar alguns dias para postar.'
-    : 'Você lançou e o cartão ainda não cobrou. O banco posta as parcelas do mês todas num dia só, e o lote deste mês ainda não chegou.';
-
-  const colFaltaCair = coluna({
-    titulo: '🟨 Falta cair no banco',
-    itens: [...listaJaVenceu, ...listaVaiCair],
+  const colFaltaAparecer = coluna({
+    titulo: '🟨 Falta aparecer na fatura',
+    itens: listaEsperando,
     cor: 'var(--orange)',
-    vazio: 'Nada esperando o banco ✓',
-    explicacao: explicacaoFaltaCair,
-    corpo: blocoJaVenceu + blocoVaiCair,
+    vazio: 'Tudo o que você lançou já apareceu na fatura ✓',
+    explicacao: explicacaoFaltaAparecer,
+    corpo: listaEsperando.length
+      ? `<details class="conciliacao-bloco"><summary class="conciliacao-ver">ver os ${listaEsperando.length}, por dia</summary>${linhasEsperando}</details>`
+      : '',
   });
 
   // ---------- Coluna 4: rateios --------------------------------------------
@@ -529,7 +506,7 @@ function render(dados) {
       .join(''),
   });
 
-  const html = `${tiles}${rodape}<div class="conciliacao-grid">${colForaDoApp}${colFaltaCair}${colRateios}${colEstornos}</div>`;
+  const html = `${tiles}${rodape}<div class="conciliacao-grid">${colForaDoApp}${colFaltaAparecer}${colRateios}${colEstornos}</div>`;
 
   corpo.innerHTML = html;
   window.__conciliacaoCasados = casadosComId.map((c) => c.app.id);
