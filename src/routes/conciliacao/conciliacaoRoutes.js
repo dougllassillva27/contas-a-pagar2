@@ -16,7 +16,15 @@ const express = require('express');
 const router = express.Router();
 const asyncHandler = require('../../helpers/asyncHandler');
 const pluggy = require('../../services/pluggyService');
-const { conciliar, resolverRecorte, mesDominante, faixaDeDatas, foraDaCompetencia, valorEmBrl } = require('../../services/conciliacaoService');
+const {
+  conciliar,
+  resolverRecorte,
+  competenciaDoVencimento,
+  mesDominante,
+  faixaDeDatas,
+  foraDaCompetencia,
+  valorEmBrl,
+} = require('../../services/conciliacaoService');
 
 const TTL_CACHE_MS = 15 * 60 * 1000; // 15 min: evita bater na API a cada F5
 const DIAS_JANELA = 45; // busca transações cobrindo o ciclo atual
@@ -228,6 +236,14 @@ module.exports = function (repo) {
       });
       const faixa = faixaDeDatas(transacoes);
       const desatualizado = !sync.atualizadoEm || Date.now() - new Date(sync.atualizadoEm).getTime() > TTL_CACHE_MS;
+      // A fatura publicada pode ser a ANTERIOR ao ciclo que está no cache (ela
+      // fechou e a próxima ainda não apareceu na Pluggy). Sem isso a tela rotula
+      // compras de dezembro como "Fatura 08/12" e compara com o mês errado.
+      const competenciaPublicada = competenciaDoVencimento(sync.faturaVencimento);
+      const cicloAberto =
+        Boolean(competenciaPublicada) &&
+        (recorte.ano > competenciaPublicada.ano ||
+          (recorte.ano === competenciaPublicada.ano && recorte.mes > competenciaPublicada.mes));
       const faturaMeta = {
         id: sync.faturaId,
         total: sync.faturaTotal,
@@ -239,6 +255,8 @@ module.exports = function (repo) {
         // Mês de lançamentos que é comparado, e de onde ele veio
         competencia: { mes: recorte.mes, ano: recorte.ano },
         origem: recorte.origem,
+        // true = o cache é o ciclo novo e a fatura publicada já fechou
+        cicloAberto,
         desatualizado,
         vencida: Boolean(sync.faturaVencimento && String(sync.faturaVencimento).slice(0, 10) < hojeISO()),
         // Conferência: mês com mais compras na fatura. Divergir da competência

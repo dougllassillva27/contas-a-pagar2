@@ -76,8 +76,22 @@ describe('GET /api/conciliacao/cartao — recorte', () => {
     expect(res.status).toBe(200);
     expect(res.body.estado).toBe('ok');
     expect(res.body.fatura.competencia).toEqual({ mes: 11, ano: 2026 });
-    expect(res.body.fatura.origem).toBe('derivada');
+    expect(res.body.fatura.origem).toBe('derivada_por_compra');
+    expect(res.body.fatura.cicloAberto).toBe(false);
     expect(repo.getLancamentosCartaoMes).toHaveBeenCalledWith(1, 11, 2026);
+  });
+
+  test('ciclo aberto: compras de dezembro com fatura de 08/12 publicada', async () => {
+    // Caso real de 07/12/2026: a fatura de 08/12 fechou e o cache é o ciclo novo
+    repo.getPluggySync.mockResolvedValue(syncCom([t('2026-12-01'), t('2026-12-02')]));
+
+    const res = await request(app).get('/api/conciliacao/cartao');
+
+    expect(res.status).toBe(200);
+    expect(res.body.fatura.competencia).toEqual({ mes: 12, ano: 2026 });
+    expect(res.body.fatura.cicloAberto).toBe(true);
+    expect(res.body.fatura.de).toBe('2026-12-01');
+    expect(repo.getLancamentosCartaoMes).toHaveBeenCalledWith(1, 12, 2026);
   });
 
   test('mês do dashboard não muda mais o recorte (cliente com bundle velho)', async () => {

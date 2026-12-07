@@ -35,7 +35,14 @@ const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 's
 function descreverFatura(dados) {
   const f = (dados && dados.fatura) || {};
   const partes = [];
-  if (f.vencimento) partes.push(`Fatura ${formatarDataCurta(f.vencimento)}`);
+  // Ciclo aberto: a fatura publicada é a anterior, já fechada. Rotular as compras
+  // de dezembro com o vencimento dela é o que fazia a tela parecer errada.
+  if (f.cicloAberto) {
+    partes.push('Ciclo aberto');
+    if (f.vencimento) partes.push(`fatura ${formatarDataCurta(f.vencimento)} já fechou`);
+  } else if (f.vencimento) {
+    partes.push(`Fatura ${formatarDataCurta(f.vencimento)}`);
+  }
   if (f.competencia && f.competencia.mes) {
     partes.push(`competência ${MESES_CURTOS[f.competencia.mes - 1]}/${f.competencia.ano}`);
   }
@@ -44,7 +51,7 @@ function descreverFatura(dados) {
 
   const avisos = [];
   if (f.desatualizado) avisos.push('sincronização desatualizada');
-  if (f.vencida) avisos.push('fatura já venceu, sincronize');
+  if (f.vencida && !f.cicloAberto) avisos.push('fatura já venceu, sincronize');
   if (dados && dados.aviso) avisos.push(dados.aviso);
   return { texto: partes.join(' · '), avisos };
 }
@@ -222,8 +229,12 @@ function render(dados) {
       } + ${brl(centavosResidual)} de centavos de parcela`
     : '';
 
+  const emCicloAberto = Boolean(dados.fatura && dados.fatura.cicloAberto);
   const resumoLinhas = [
-    linha({ descricao: 'Fatura aberta no banco', valor: brl(t.banco.total) }),
+    linha({
+      descricao: emCicloAberto ? 'Cobrado no ciclo até agora' : 'Fatura aberta no banco',
+      valor: brl(t.banco.total),
+    }),
     linha({
       descricao: 'Aguardando cobrança',
       valor: `+ ${brl(t.app.previsto + (t.app.sobrando || 0))}`,
@@ -255,7 +266,7 @@ function render(dados) {
 
   const colResumo = `<section class="conciliacao-col conciliacao-col-resumo">
       <div class="conciliacao-col-cab">
-        <span>Fatura</span>
+        <span>${emCicloAberto ? 'Ciclo' : 'Fatura'}</span>
         <span class="conciliacao-total">${brl(t.banco.total)}</span>
       </div>
       <div class="conciliacao-col-corpo">

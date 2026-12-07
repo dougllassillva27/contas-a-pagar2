@@ -694,12 +694,29 @@ describe('recorte da conciliação (competência da fatura)', () => {
     expect(resolverRecorte({ competencia: 'abc', faturaVencimento: '2026-12-08' }).origem).toBe('derivada');
   });
 
-  test('resolverRecorte: sem vencimento cai no mês dominante do cache', () => {
+  test('resolverRecorte: o mês da compra mais recente vence o vencimento da fatura', () => {
+    // Caso real de 07/12/2026: fatura de 08/12 fechada, cache já no ciclo de dezembro
+    const r = resolverRecorte({
+      transacoes: [tx('2026-10-30'), tx('2026-11-20'), tx('2026-12-01'), tx('2026-12-02')],
+      faturaVencimento: '2026-12-08',
+    });
+    expect(r).toEqual({ mes: 12, ano: 2026, origem: 'derivada_por_compra' });
+  });
+
+  test('resolverRecorte: sem vencimento usa o mês da compra mais recente', () => {
     const r = resolverRecorte({
       transacoes: [tx('2026-10-30'), tx('2026-11-05'), tx('2026-11-20')],
       faturaVencimento: null,
     });
-    expect(r).toEqual({ mes: 11, ano: 2026, origem: 'derivada_por_cache' });
+    expect(r).toEqual({ mes: 11, ano: 2026, origem: 'derivada_por_compra' });
+  });
+
+  test('resolverRecorte: sem transação cai no vencimento da fatura', () => {
+    expect(resolverRecorte({ transacoes: [], faturaVencimento: '2026-12-08' })).toEqual({
+      mes: 11,
+      ano: 2026,
+      origem: 'derivada',
+    });
   });
 
   test('resolverRecorte: sem nada devolve mês corrente, nunca undefined (cache vazio)', () => {
@@ -730,5 +747,38 @@ describe('recorte da conciliação (competência da fatura)', () => {
     expect(valorEmBrl({ amount: 9.9, amountInAccountCurrency: null })).toBeCloseTo(9.9, 2);
     expect(valorEmBrl({ valor: 55.43 })).toBeCloseTo(55.43, 2);
     expect(valorEmBrl(null)).toBe(0);
+  });
+});
+
+describe('conciliar — cobrança com data futura', () => {
+  test('vencimento no futuro vira aguardando cobrança, mesmo sem recorrência', () => {
+    const r = conciliar({
+      transacoes: [],
+      lancamentos: [
+        app('10/12 Triade Moveis (cozinha)', 500, { venc: '2026-12-10' }),
+        app('01/12 Mercado Livre (tapete)', 158, { venc: '2026-12-01' }),
+      ],
+      recorrencias: [],
+      hoje: '2026-12-07',
+    });
+
+    expect(r.previstos).toHaveLength(1);
+    expect(r.previstos[0].app.descricao).toContain('Triade');
+    expect(r.previstos[0].situacao).toBe('previsto_no_ciclo');
+    expect(r.sobrandoApp).toHaveLength(1);
+    expect(r.sobrandoApp[0].descricao).toContain('Mercado Livre');
+  });
+
+  test('recorrência desativada vai para sobra mesmo com data futura', () => {
+    const r = conciliar({
+      transacoes: [],
+      lancamentos: [app('20/12 Assinatura', 30, { venc: '2026-12-20', recorrenciaId: 9 })],
+      recorrencias: [{ id: 9, descricao: 'Assinatura', ativo: false }],
+      hoje: '2026-12-07',
+    });
+
+    expect(r.previstos).toHaveLength(0);
+    expect(r.sobrandoApp).toHaveLength(1);
+    expect(r.sobrandoApp[0].desativada).toBe(true);
   });
 });

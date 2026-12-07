@@ -538,9 +538,12 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
 
   const sobrandoApp = [];
   const previstos = [];
+  // Data de hoje no formato do app (YYYY-MM-DD) para saber se a cobrança é futura
+  const hojeISO = String(typeof hoje === 'string' ? hoje : new Date(hoje).toISOString()).slice(0, 10);
   for (const l of sobrasApp) {
     if (l._valor < 0) continue; // já classificados como estorno
     const recorrencia = recorrenciaDoLancamento(l, recorrencias);
+    const venc = String(l.venc || l.date || l._data || '').slice(0, 10);
     if (recorrencia && recorrencia.ativo !== false) {
       const dia = Number(recorrencia.diaCobranca || recorrencia.dia_cobranca || 0);
       previstos.push({
@@ -555,6 +558,11 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
       // recorrência desativada: o lançamento do mês ficou órfão - mostra como
       // "sobra no app" em vez de fingir que ainda é previsto
       sobrandoApp.push({ ...l, desativada: true });
+    } else if (venc && venc > hojeISO) {
+      // Cobrança com data futura dentro do ciclo aberto: ainda vai cair. Vale
+      // para parcela também, que não tem cadastro de recorrência e antes caía
+      // como "sobra" só por não ser recorrente.
+      previstos.push({ app: l, recorrencia: null, situacao: 'previsto_no_ciclo' });
     } else {
       sobrandoApp.push(l);
     }
@@ -662,10 +670,13 @@ function mesDominante(transacoes = []) {
 
 // Qual mês de lançamentos comparar. Precedência explícita, em um lugar só:
 //   1. ?competencia=YYYY-MM válida            -> pedida
-//   2. vencimento da fatura                   -> mês anterior (derivada)
-//   3. sem vencimento, com transações         -> mês dominante do cache
+//   2. mês da compra mais recente do cache    -> derivada_por_compra
+//   3. vencimento da fatura                   -> mês anterior (derivada)
 //   4. nada disso                             -> mês corrente do dashboard
-// Nunca devolve mês/ano indefinido: o valor cai no SQL como data.
+// O cache é o CICLO EM ANDAMENTO, e o vencimento descreve a fatura PUBLICADA,
+// que pode já ter fechado: em 07/12/2026 a fatura de 08/12 estava fechada e o
+// cache já era o ciclo de dezembro, então derivar do vencimento dava novembro e
+// a tela acusava 119 lançamentos de novembro como "sobra no app".
 function resolverRecorte({ competencia = null, transacoes = [], faturaVencimento = null, hojeMes = null, hojeAno = null } = {}) {
   const pedida = String(competencia || '').match(/^(\d{4})-(\d{2})$/);
   if (pedida) {
@@ -673,11 +684,14 @@ function resolverRecorte({ competencia = null, transacoes = [], faturaVencimento
     if (mes >= 1 && mes <= 12) return { mes, ano: Number(pedida[1]), origem: 'pedida' };
   }
 
+  const dominante = mesDominante(transacoes);
+  if (dominante && dominante.ultima) {
+    const [ano, mes] = dominante.ultima.slice(0, 7).split('-').map(Number);
+    return { mes, ano, origem: 'derivada_por_compra' };
+  }
+
   const doVencimento = competenciaDoVencimento(faturaVencimento);
   if (doVencimento) return { ...doVencimento, origem: 'derivada' };
-
-  const dominante = mesDominante(transacoes);
-  if (dominante) return { mes: dominante.mes, ano: dominante.ano, origem: 'derivada_por_cache' };
 
   const agora = new Date();
   return { mes: hojeMes || agora.getMonth() + 1, ano: hojeAno || agora.getFullYear(), origem: 'fallback_hoje' };
