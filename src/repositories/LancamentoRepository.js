@@ -99,6 +99,8 @@ async function getLancamentosCartaoMes(userId, month, year) {
              ParcelaAtual AS parcelaatual, TotalParcelas AS totalparcelas,
              COALESCE(NomeTerceiro, '') AS dono,
              RecorrenciaId AS "recorrenciaId",
+             -- usado pela conciliação para saber quais casados já foram conferidos
+             COALESCE(ConferidoExtrato, false) AS conferidoextrato,
              to_char(DataVencimento, 'YYYY-MM-DD') AS venc
       FROM Lancamentos
       WHERE UsuarioId = $1

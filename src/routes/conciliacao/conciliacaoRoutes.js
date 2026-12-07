@@ -75,6 +75,9 @@ function apresentarLancamento(l) {
     origem: 'app',
     venc: formatarData(l.venc || l.datavencimento),
     parcela: l.parcelaatual ? `${l.parcelaatual}/${l.totalparcelas}` : null,
+    // Marca de "já conferi este no extrato": sem isso a tela não sabe quais casados
+    // ainda precisam do clique e o botão "marcar conferidos" nunca desaparecia.
+    conferido: Boolean(l.conferidoextrato),
   };
 }
 

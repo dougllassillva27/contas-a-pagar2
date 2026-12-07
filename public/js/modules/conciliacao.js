@@ -223,10 +223,11 @@ function render(dados) {
     }
   }
 
-  const totalCasado =
-    (dados.casados || []).reduce((s, c) => s + c.valor, 0) + (dados.rateios || []).reduce((s, r) => s + r.valor, 0);
   const fechou = Math.abs(t.residual) < 0.5;
-  const casadosComId = (dados.casados || []).filter((c) => c.app && c.app.id);
+  const casadosComId = (dados.casados || []).filter((c) => c.app && c.app.id && !c.app.conferido);
+  // Quantos já foram marcados: alimenta o "✓ N conferidas" do rodapé. Sem o filtro
+  // acima o botão voltava com a mesma contagem e parecia que o clique não funcionava.
+  const conferidosQtd = (dados.casados || []).filter((c) => c.app && c.app.conferido).length;
 
   // ---------- Coluna 1: a fatura e o fechamento ----------------------------
   // Com pendência aberta a linha não pode sair verde "Confere": o selo do topo já
@@ -251,7 +252,7 @@ function render(dados) {
     rotuloResidual = `Soma confere, com ${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}`;
     corResidual = 'var(--text-secondary)';
   } else {
-    rotuloResidual = 'Confere (centavos)';
+    rotuloResidual = `Diferença ${brl(t.residual)}`;
     corResidual = 'var(--green)';
   }
   const dicaResidual = explicadoPorDiferenca
@@ -260,35 +261,33 @@ function render(dados) {
       } + ${brl(centavosResidual)} de centavos de parcela`
     : '';
 
-  // ---------- Topo: três números no lugar de cinco linhas de conta ----------
-  // "Cartão cobrou / Você lançou / Diferença" responde de bater o olho. A conta
-  // completa (esperado no app, aguardando, residual) fica no title de cada número.
+  // ---------- Topo: três números que fecham uma conta -----------------------
+  // Antes o terceiro era "Diferença", e ler 446,90, 7.228,56 e 0,00 lado a lado não
+  // dizia nada: parecia que os números não tinham relação. Agora a leitura é uma
+  // soma: o que o banco já mostrou + o que ainda não apareceu = o que você lançou.
+  const totalFaltaAparecer = Number(t.app.previsto || 0) + Number(t.app.sobrando || 0);
+  const quantidadeFalta = previstosQtd + Number((dados.resumo && dados.resumo.sobrando) || 0);
   const pctCiclo = t.app.total > 0 ? Math.round((t.banco.total / t.app.total) * 100) : 0;
-  const corVeredito = pendencias > 0 ? 'var(--red)' : fechou ? 'var(--green)' : explicadoPorDiferenca ? 'var(--orange)' : 'var(--red)';
-  const veredito =
-    pendencias > 0
-      ? `${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}`
-      : fechou
-        ? 'conferido'
-        : explicadoPorDiferenca
-          ? 'explicada pelos valores diferentes'
-          : 'não explicada';
 
   const tiles = `<div class="conciliacao-tiles">
       <div class="conciliacao-tile" title="O cartão já cobrou ${t.banco.quantidade} compras neste ciclo">
-        <div class="conciliacao-tile-rotulo">Cartão cobrou</div>
+        <div class="conciliacao-tile-rotulo">Já apareceu na fatura</div>
         <div class="conciliacao-tile-valor">${brl(t.banco.total)}</div>
-        <div class="conciliacao-tile-nota">${pctCiclo}% do ciclo já caiu</div>
+        <div class="conciliacao-tile-nota">${t.banco.quantidade} ${
+          t.banco.quantidade === 1 ? 'compra' : 'compras'
+        } do banco · ${pctCiclo}% do ciclo</div>
       </div>
-      <div class="conciliacao-tile" title="Você lançou ${t.app.quantidade} lançamentos neste ciclo">
+      <div class="conciliacao-tile" title="Lançamentos seus que o banco ainda não mostrou">
+        <div class="conciliacao-tile-rotulo">Ainda não apareceu</div>
+        <div class="conciliacao-tile-valor">${brl(totalFaltaAparecer)}</div>
+        <div class="conciliacao-tile-nota">${quantidadeFalta} ${
+          quantidadeFalta === 1 ? 'lançamento' : 'lançamentos'
+        } seus</div>
+      </div>
+      <div class="conciliacao-tile" title="Total lançado por você neste mês">
         <div class="conciliacao-tile-rotulo">Você lançou</div>
         <div class="conciliacao-tile-valor">${brl(t.app.total)}</div>
-        <div class="conciliacao-tile-nota">${t.app.quantidade} lançamentos</div>
-      </div>
-      <div class="conciliacao-tile" title="${escapeHTML(dicaResidual ? `${rotuloResidual} (${dicaResidual})` : rotuloResidual)}">
-        <div class="conciliacao-tile-rotulo">Diferença</div>
-        <div class="conciliacao-tile-valor" style="color: ${corVeredito}">${brl(t.residual)}</div>
-        <div class="conciliacao-tile-nota" style="color: ${corVeredito}">${veredito}</div>
+        <div class="conciliacao-tile-nota">${t.app.quantidade} lançamentos no mês</div>
       </div>
     </div>`;
 
@@ -298,7 +297,11 @@ function render(dados) {
   const foraQtd = Math.max(0, Number(fora.quantidade) || 0);
 
   const rodape = `<div class="conciliacao-rodape">
-      <span>${dados.resumo.casados} de ${t.banco.quantidade} cobranças casadas · ${brl(totalCasado)}</span>
+      <span>${dados.resumo.casados} de ${t.banco.quantidade} cobranças casadas</span>
+      ${conferidosQtd ? `<span>✓ ${conferidosQtd} ${conferidosQtd === 1 ? 'conferida' : 'conferidas'}</span>` : ''}
+      <span style="color:${corResidual}" title="${escapeHTML(
+        dicaResidual || rotuloResidual
+      )}">${rotuloResidual}</span>
       ${
         foraQtd
           ? `<span>${foraQtd} ${
@@ -308,7 +311,9 @@ function render(dados) {
       }
       ${
         casadosComId.length
-          ? `<button class="btn-secondary conciliacao-btn-rodape" onclick="confirmarCasados()">Marcar ${casadosComId.length} casados como conferidos</button>`
+          ? `<button class="btn-secondary conciliacao-btn-rodape" onclick="confirmarCasados()">Marcar ${casadosComId.length} ${
+              casadosComId.length === 1 ? 'casado' : 'casados'
+            } como conferidos</button>`
           : ''
       }
     </div>`;
