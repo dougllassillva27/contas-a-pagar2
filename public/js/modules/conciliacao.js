@@ -29,22 +29,46 @@ function formatarDataCurta(valor) {
 }
 
 const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const MESES_LONGOS = [
+  'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
+];
+
+// 2026-12-08 -> 08/12/2026
+function formatarDataCompleta(valor) {
+  const iso = String(valor || '').slice(0, 10);
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+
+// Vencimento do ciclo aberto: a fatura publicada é a anterior, então o vencimento
+// da que está enchendo é o mesmo dia do mês seguinte. Marcado como "previsto" na
+// tela porque a Pluggy não devolve a data de fechamento deste cartão (vem null).
+function proximoVencimento(iso) {
+  const m = String(iso || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const dia = Number(m[3]);
+  const ano = Number(m[2]) === 12 ? Number(m[1]) + 1 : Number(m[1]);
+  const mes = Number(m[2]) === 12 ? 1 : Number(m[2]) + 1;
+  const ultimoDia = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  const d = String(Math.min(dia, ultimoDia)).padStart(2, '0');
+  return `${d}/${String(mes).padStart(2, '0')}/${ano}`;
+}
 
 // Cabeçalho: qual fatura está sendo comparada e com qual mês de lançamentos.
 // O recorte vem do servidor (fatura.competencia), nunca do mês do dashboard.
+// O nome usa o MÊS DO CICLO ("fatura de dezembro"), que é como ele fala. Antes
+// dizia "fatura 08/12 já fechou" e ele ia procurar a fatura errada.
 function descreverFatura(dados) {
   const f = (dados && dados.fatura) || {};
   const partes = [];
-  // Ciclo aberto: a fatura publicada é a anterior, já fechada. Rotular as compras
-  // de dezembro com o vencimento dela é o que fazia a tela parecer errada.
-  if (f.cicloAberto) {
-    partes.push('Ciclo aberto');
-    if (f.vencimento) partes.push(`fatura ${formatarDataCurta(f.vencimento)} já fechou`);
-  } else if (f.vencimento) {
-    partes.push(`Fatura ${formatarDataCurta(f.vencimento)}`);
-  }
   if (f.competencia && f.competencia.mes) {
-    partes.push(`competência ${MESES_CURTOS[f.competencia.mes - 1]}/${f.competencia.ano}`);
+    partes.push(`Fatura de ${MESES_LONGOS[f.competencia.mes - 1]}/${f.competencia.ano}`);
+  }
+  if (f.cicloAberto && f.vencimento) {
+    partes.push(`vence em ${proximoVencimento(f.vencimento)} (previsto)`);
+  } else if (f.vencimento) {
+    partes.push(`vence em ${formatarDataCompleta(f.vencimento)}`);
   }
   if (f.de && f.ate) partes.push(`compras de ${formatarDataCurta(f.de)} a ${formatarDataCurta(f.ate)}`);
   if (f.origem === 'pedida') partes.push('mês pedido por você');
@@ -102,11 +126,13 @@ function cabecalhoColuna(titulo, itens, cor) {
 }
 
 // Uma coluna = cabeçalho + corpo (com estado vazio)
-function coluna({ titulo, itens, cor, vazio, corpo, classe = '' }) {
+// `explicacao` é a frase em português claro logo abaixo do título: sem ela o card
+// é só um número e ele tem que lembrar o que aquele balde significa.
+function coluna({ titulo, itens, cor, vazio, corpo, classe = '', explicacao = '' }) {
   const conteudo = corpo || (itens && itens.length ? '' : `<p class="conciliacao-vazio">${vazio}</p>`);
   return `<section class="conciliacao-col ${classe}">
       ${cabecalhoColuna(titulo, itens, cor)}
-      <div class="conciliacao-col-corpo">${conteudo}</div>
+      <div class="conciliacao-col-corpo">${explicacao ? `<p class="conciliacao-explica">${explicacao}</p>` : ''}${conteudo}</div>
     </section>`;
 }
 
@@ -153,8 +179,11 @@ function render(dados) {
 
   const faltando = (dados.resumo && dados.resumo.faltando) || 0;
   const divergentes = (dados.resumo && dados.resumo.divergentes) || 0;
-  const sobrando = (dados.resumo && dados.resumo.sobrando) || 0;
-  const pendencias = faltando + divergentes + sobrando;
+  const previstosQtd = (dados.resumo && dados.resumo.previstos) || 0;
+  // Pendência é só o que o banco cobrou e o app não tem. Ter mais no app que no
+  // banco é o normal no meio do ciclo (falta cair), então não entra no selo -
+  // senão o selo fica vermelho o mês inteiro por um motivo que não é erro.
+  const pendencias = faltando + divergentes;
 
   if (fonte) {
     // só o carimbo da sincronização: total da fatura e contagem já estão na 1ª coluna
@@ -174,14 +203,16 @@ function render(dados) {
       const partes = [];
       if (faltando) partes.push(`${faltando} cobrado no banco, falta lançar`);
       if (divergentes) partes.push(`${divergentes} com valor diferente`);
-      if (sobrando) partes.push(`${sobrando} sobrando no app`);
+      if (previstosQtd) partes.push(`${previstosQtd} ainda vão cair no banco`);
       residual.textContent = `${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}`;
       residual.title = `Falta resolver: ${partes.join(' · ')}`;
       residual.classList.add('vermelho');
       residual.style.color = 'var(--red)';
     } else if (Math.abs(sobra) < 0.5) {
       residual.textContent = 'conferido';
-      residual.title = `Nada pendente. Diferença de centavos: ${brl(sobra)}`;
+      residual.title = `Nada cobrado sem lançamento. ${
+        previstosQtd ? `${previstosQtd} lançamentos ainda vão cair no banco · ` : ''
+      }diferença de centavos: ${brl(sobra)}`;
       residual.classList.add('verde');
       residual.style.color = 'var(--green)';
     } else {
@@ -229,61 +260,58 @@ function render(dados) {
       } + ${brl(centavosResidual)} de centavos de parcela`
     : '';
 
-  const emCicloAberto = Boolean(dados.fatura && dados.fatura.cicloAberto);
-  const resumoLinhas = [
-    linha({
-      descricao: emCicloAberto ? 'Cobrado no ciclo até agora' : 'Fatura aberta no banco',
-      valor: brl(t.banco.total),
-    }),
-    linha({
-      descricao: 'Aguardando cobrança',
-      valor: `+ ${brl(t.app.previsto + (t.app.sobrando || 0))}`,
-      valorCor: 'var(--text-secondary)',
-    }),
-    t.banco.faltando
-      ? linha({ descricao: 'Cobrado, falta lançar', valor: `- ${brl(t.banco.faltando)}`, valorCor: 'var(--red)' })
-      : '',
-    linha({ descricao: 'Esperado no app', valor: brl(t.esperadoNoApp), valorCor: 'var(--text-secondary)' }),
-    linha({ descricao: 'Lançado no app', valor: brl(t.app.total) }),
-    linha({
-      descricao: rotuloResidual,
-      valor: brl(t.residual),
-      valorCor: corResidual,
-      destaque: true,
-      dica: dicaResidual,
-    }),
-  ].join('');
+  // ---------- Topo: três números no lugar de cinco linhas de conta ----------
+  // "Cartão cobrou / Você lançou / Diferença" responde de bater o olho. A conta
+  // completa (esperado no app, aguardando, residual) fica no title de cada número.
+  const pctCiclo = t.app.total > 0 ? Math.round((t.banco.total / t.app.total) * 100) : 0;
+  const corVeredito = pendencias > 0 ? 'var(--red)' : fechou ? 'var(--green)' : explicadoPorDiferenca ? 'var(--orange)' : 'var(--red)';
+  const veredito =
+    pendencias > 0
+      ? `${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}`
+      : fechou
+        ? 'conferido'
+        : explicadoPorDiferenca
+          ? 'explicada pelos valores diferentes'
+          : 'não explicada';
+
+  const tiles = `<div class="conciliacao-tiles">
+      <div class="conciliacao-tile" title="O cartão já cobrou ${t.banco.quantidade} compras neste ciclo">
+        <div class="conciliacao-tile-rotulo">Cartão cobrou</div>
+        <div class="conciliacao-tile-valor">${brl(t.banco.total)}</div>
+        <div class="conciliacao-tile-nota">${pctCiclo}% do ciclo já caiu</div>
+      </div>
+      <div class="conciliacao-tile" title="Você lançou ${t.app.quantidade} lançamentos neste ciclo">
+        <div class="conciliacao-tile-rotulo">Você lançou</div>
+        <div class="conciliacao-tile-valor">${brl(t.app.total)}</div>
+        <div class="conciliacao-tile-nota">${t.app.quantidade} lançamentos</div>
+      </div>
+      <div class="conciliacao-tile" title="${escapeHTML(dicaResidual ? `${rotuloResidual} (${dicaResidual})` : rotuloResidual)}">
+        <div class="conciliacao-tile-rotulo">Diferença</div>
+        <div class="conciliacao-tile-valor" style="color: ${corVeredito}">${brl(t.residual)}</div>
+        <div class="conciliacao-tile-nota" style="color: ${corVeredito}">${veredito}</div>
+      </div>
+    </div>`;
 
   // Compras da fatura que caem fora do mês comparado: sem isso o usuário procura
   // em vão uma compra de 25/10 numa lista de competência de novembro.
   const fora = (dados.fatura && dados.fatura.foraDaCompetencia) || {};
   const foraQtd = Math.max(0, Number(fora.quantidade) || 0);
-  const notaFora = foraQtd
-    ? `<p class="conciliacao-nota">${foraQtd} ${
-        foraQtd === 1 ? 'compra desta fatura fica' : 'compras desta fatura ficam'
-      } fora da competência (${brl(fora.valor)})</p>`
-    : '';
 
-  const colResumo = `<section class="conciliacao-col conciliacao-col-resumo">
-      <div class="conciliacao-col-cab">
-        <span>${emCicloAberto ? 'Ciclo' : 'Fatura'}</span>
-        <span class="conciliacao-total">${brl(t.banco.total)}</span>
-      </div>
-      <div class="conciliacao-col-corpo">
-        <div class="conciliacao-fechamento">${resumoLinhas}</div>
-        <p class="conciliacao-nota">${dados.resumo.casados} de ${t.banco.quantidade} cobranças casadas · ${brl(
-          totalCasado
-        )}</p>
-        ${notaFora}
-        ${
-          casadosComId.length
-            ? `<button class="btn-secondary conciliacao-btn-largo" onclick="confirmarCasados()">Marcar ${
-                casadosComId.length
-              } casados como conferidos</button>`
-            : ''
-        }
-      </div>
-    </section>`;
+  const rodape = `<div class="conciliacao-rodape">
+      <span>${dados.resumo.casados} de ${t.banco.quantidade} cobranças casadas · ${brl(totalCasado)}</span>
+      ${
+        foraQtd
+          ? `<span>${foraQtd} ${
+              foraQtd === 1 ? 'compra desta fatura fica' : 'compras desta fatura ficam'
+            } fora da competência (${brl(fora.valor)})</span>`
+          : ''
+      }
+      ${
+        casadosComId.length
+          ? `<button class="btn-secondary conciliacao-btn-rodape" onclick="confirmarCasados()">Marcar ${casadosComId.length} casados como conferidos</button>`
+          : ''
+      }
+    </div>`;
 
   // ---------- Coluna 2: o que o banco cobrou e o app não tem ---------------
   const itensForaDoSistema = [...(dados.faltando || []), ...(dados.divergentes || [])];
@@ -315,53 +343,39 @@ function render(dados) {
     )
     .join('');
 
-  const linhasSobrando = porData(dados.sobrando, 'venc')
-    .map((x) =>
-      linha({
-        descricao: x.descricao,
-        selos: [pill(x.dono || 'eu', 'verde'), pill(x.venc, 'cinza')],
-        valor: brl(x.valor),
-        valorCor: '#e0a100',
-      })
-    )
-    .join('');
-
-  const totalSobrando = (dados.sobrando || []).reduce((s, x) => s + Number(x.valor || 0), 0);
   const corpoForaDoApp = [
-    itensForaDoSistema.length ? '' : '<p class="conciliacao-vazio">Tudo o que o banco cobrou está lançado ✓</p>',
+    itensForaDoSistema.length ? '' : '<p class="conciliacao-vazio">O cartão não cobrou nada que você não tenha lançado ✓</p>',
     linhasFaltando,
     linhasDivergentes
       ? `<div class="conciliacao-sub-cab">🔀 Valor diferente <span class="conciliacao-contador">${dados.divergentes.length}</span></div>${linhasDivergentes}`
       : '',
-    linhasSobrando
-      ? `<div class="conciliacao-sub-cab" title="Lançado no app que não casou com nenhuma cobrança do banco no ciclo">🟨 Sobra no app <span class="conciliacao-contador">${dados.sobrando.length}</span><span class="conciliacao-total">${brl(
-          totalSobrando
-        )}</span></div>${linhasSobrando}`
-      : '',
   ].join('');
 
   const colForaDoApp = coluna({
-    titulo: '🟥 Falta lançar',
-    // Só o que o banco cobrou e o app não tem. A seção "Sobra no app" é o
-    // inverso (app sem banco) e tem contador e total próprios; somar as duas no
-    // cabeçalho fazia a coluna mostrar 10 itens e R$ 504 quando não faltava nada.
+    titulo: '🟥 Falta lançar no app',
+    // Só o que o banco cobrou e o app não tem. O inverso (app tem, banco não) mora
+    // no card "Falta cair no banco": dois cards para o mesmo assunto era a confusão.
     itens: itensForaDoSistema,
     cor: 'var(--red)',
-    vazio: 'Tudo o que o banco cobrou está lançado ✓',
+    vazio: 'O cartão não cobrou nada que você não tenha lançado ✓',
+    explicacao: 'O cartão cobrou e você não lançou. É o único card que pede uma ação sua.',
     corpo: corpoForaDoApp,
   });
 
-  // ---------- Coluna 3: aguardando cobrança --------------------------------
-  // Duas seções: o que já deveria ter caído (curto, precisa de olho) e o que
-  // ainda vai cair (longo, recolhido). Aberta, a coluna chegava a 59 linhas,
-  // quase todas parcelas do mesmo lote de vencimento.
+  // ---------- Coluna 3: o app tem e o banco ainda não cobrou ---------------
+  // Uma coluna para as duas coisas que ele via separadas ("Sobra no app" e
+  // "Aguardando cobrança"): as duas são o mesmo assunto, o app esperando o banco.
+  // Dentro dela, dois grupos: já venceu (o banco atrasou) e vai cair (futuro).
   const listaPrevistos = dados.previstos || [];
-  const listaNaoVeio = listaPrevistos.filter((x) => x.situacao !== 'previsto_no_ciclo');
   const listaVaiCair = listaPrevistos.filter((x) => x.situacao === 'previsto_no_ciclo');
+  const listaJaVenceu = [
+    ...listaPrevistos.filter((x) => x.situacao !== 'previsto_no_ciclo'),
+    ...(dados.sobrando || []),
+  ];
   const somaLista = (lista) => lista.reduce((s, x) => s + Number(x.valor || 0), 0);
 
-  // Agrupa por dia de vencimento: o dia só aparece no cabeçalho do grupo, então
-  // a linha fica curta e 23 itens do dia 10 não viram 23 datas repetidas.
+  // Agrupa por dia de vencimento: o dia aparece uma vez no cabeçalho do grupo, então
+  // 23 itens do dia 10 não repetem a data 23 vezes.
   const linhasPorData = (lista) => {
     const grupos = new Map();
     for (const x of lista.slice().sort((a, b) => chaveData(a.venc) - chaveData(b.venc))) {
@@ -379,7 +393,12 @@ function render(dados) {
             .map((x) =>
               linha({
                 descricao: x.descricao,
-                selos: [pill(x.dono || 'eu', 'verde'), x.parcela ? pill(x.parcela, 'cinza') : ''],
+                // parcela (4/10) explica por que o item volta todo mês; "sem parcela"
+                // avisa que é compra única, que pode nunca cair
+                selos: [
+                  pill(x.dono || 'eu', 'verde'),
+                  x.parcela ? pill(x.parcela, 'cinza') : pill('sem parcela', 'cinza'),
+                ],
                 valor: brl(x.valor),
                 valorCor: 'var(--text-secondary)',
               })
@@ -389,24 +408,50 @@ function render(dados) {
       .join('');
   };
 
-  const blocoNaoVeio = listaNaoVeio.length
-    ? `<div class="conciliacao-sub-cab" title="Venceu no app e o banco ainda não cobrou">🔴 Não veio <span class="conciliacao-contador">${
-        listaNaoVeio.length
-      }</span><span class="conciliacao-total">${brl(somaLista(listaNaoVeio))}</span></div>${linhasPorData(listaNaoVeio)}`
-    : '';
-  // Recolhido por padrão: é o resto do ciclo, não pendência para resolver agora
-  const blocoVaiCair = listaVaiCair.length
-    ? `<details class="conciliacao-bloco"><summary class="conciliacao-sub-cab" title="Cobranças que ainda vão cair até o fechamento do ciclo">🕒 Vai cair <span class="conciliacao-contador">${
-        listaVaiCair.length
-      }</span><span class="conciliacao-total">${brl(somaLista(listaVaiCair))}</span></summary>${linhasPorData(listaVaiCair)}</details>`
-    : '';
+  // "há quantos dias venceu" responde a única pergunta que ele faz nessa lista
+  const diasAtraso = (lista) => {
+    const chaves = lista.map((x) => chaveData(x.venc)).filter(Boolean).sort((a, b) => a - b);
+    if (!chaves.length) return '';
+    const s = String(chaves[0]);
+    // Comparação por dia de calendário: com Date.now() puro, um vencimento de 01/12
+    // lido às 17h de 07/12 virava "há 7 dias" por causa do arredondamento.
+    const hoje = new Date();
+    const vencMs = Date.UTC(Number(s.slice(0, 4)), Number(s.slice(4, 6)) - 1, Number(s.slice(6, 8)));
+    const hojeMs = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    const dias = Math.max(0, Math.round((hojeMs - vencMs) / 86400000));
+    return dias === 1 ? 'há 1 dia' : `há ${dias} dias`;
+  };
+  const ultimoVenc = (lista) => {
+    const chaves = lista.map((x) => chaveData(x.venc)).filter(Boolean).sort((a, b) => b - a);
+    if (!chaves.length) return '';
+    const s = String(chaves[0]);
+    return `${s.slice(6, 8)}/${s.slice(4, 6)}`;
+  };
 
-  const colPrevistos = coluna({
-    titulo: '⏳ Aguardando cobrança',
-    itens: listaPrevistos,
-    cor: 'var(--text-secondary)',
-    vazio: 'Nada pendente neste ciclo ✓',
-    corpo: blocoNaoVeio + blocoVaiCair,
+  // Recolhidos por padrão: aberta, a lista de 59 virava uma parede que ninguém lê
+  const blocoJaVenceu = listaJaVenceu.length
+    ? `<details class="conciliacao-bloco"><summary class="conciliacao-sub-cab" title="Venceu no app e o banco ainda não postou. O banco costuma postar em lote, com alguns dias de atraso.">⏰ Já venceu <span class="conciliacao-contador">${
+        listaJaVenceu.length
+      }</span><span class="conciliacao-hint">o mais antigo ${diasAtraso(listaJaVenceu)}</span><span class="conciliacao-total">${brl(
+        somaLista(listaJaVenceu)
+      )}</span></summary>${linhasPorData(listaJaVenceu)}</details>`
+    : '';
+  const blocoVaiCair = listaVaiCair.length
+    ? `<details class="conciliacao-bloco"><summary class="conciliacao-sub-cab" title="Cobranças que ainda vão cair até o fechamento do ciclo">📅 Vai cair <span class="conciliacao-contador">${
+        listaVaiCair.length
+      }</span><span class="conciliacao-hint">até ${ultimoVenc(listaVaiCair)}</span><span class="conciliacao-total">${brl(
+        somaLista(listaVaiCair)
+      )}</span></summary>${linhasPorData(listaVaiCair)}</details>`
+    : '<p class="conciliacao-vazio">Nenhuma cobrança prevista para o resto do ciclo ✓</p>';
+
+  const colFaltaCair = coluna({
+    titulo: '🟨 Falta cair no banco',
+    itens: [...listaJaVenceu, ...listaVaiCair],
+    cor: 'var(--orange)',
+    vazio: 'Nada esperando o banco ✓',
+    explicacao:
+      'Você lançou e o cartão ainda não cobrou. No meio do ciclo é normal: o banco posta em lote, com alguns dias de atraso.',
+    corpo: blocoJaVenceu + blocoVaiCair,
   });
 
   // ---------- Coluna 4: rateios --------------------------------------------
@@ -464,7 +509,7 @@ function render(dados) {
       .join(''),
   });
 
-  const html = `<div class="conciliacao-grid">${colResumo}${colForaDoApp}${colPrevistos}${colRateios}${colEstornos}</div>`;
+  const html = `${tiles}${rodape}<div class="conciliacao-grid">${colForaDoApp}${colFaltaCair}${colRateios}${colEstornos}</div>`;
 
   corpo.innerHTML = html;
   window.__conciliacaoCasados = casadosComId.map((c) => c.app.id);

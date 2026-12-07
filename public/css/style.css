@@ -1858,10 +1858,81 @@ a:focus {
 /* Grade de colunas: resumo + 4 listas, ocupando a altura do modal */
 .conciliacao-grid {
   display: grid;
-  grid-template-columns: minmax(340px, 1.15fr) repeat(4, minmax(0, 1fr));
+  /* Dois cards de verdade (falta lançar / falta cair) e dois de detalhe
+     (rateio / estornos). O resumo da fatura virou faixa de três números acima. */
+  grid-template-columns: minmax(280px, 1.05fr) minmax(320px, 1.25fr) minmax(0, 0.8fr) minmax(0, 0.8fr);
   gap: 14px;
   align-items: stretch;
   height: 100%;
+}
+
+/* Faixa de três números: o cartão cobrou, você lançou, diferença */
+.conciliacao-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.conciliacao-tile {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 9px 12px;
+  min-width: 0;
+}
+
+.conciliacao-tile-rotulo {
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.conciliacao-tile-valor {
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.conciliacao-tile-nota {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.conciliacao-rodape {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.conciliacao-btn-rodape {
+  margin-left: auto;
+  font-size: 0.72rem;
+  padding: 3px 10px;
+}
+
+/* Frase em português claro embaixo do título do card: sem ela o card é só um
+   número e ele tem que lembrar o que aquele balde significa. */
+.conciliacao-explica {
+  margin: 0 0 8px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+/* Dica curta dentro do cabeçalho recolhível ("o mais antigo há 6 dias") */
+.conciliacao-hint {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
 }
 
 .conciliacao-col {
@@ -1999,6 +2070,24 @@ a:focus {
 @media (max-width: 720px) {
   .conciliacao-grid {
     grid-template-columns: 1fr;
+  }
+
+  /* Três números continuam lado a lado: empilhados empurrariam os cards para
+     fora da primeira tela do celular. */
+  .conciliacao-tile {
+    padding: 7px 9px;
+  }
+
+  .conciliacao-tile-valor {
+    font-size: 0.92rem;
+  }
+
+  .conciliacao-tile-rotulo {
+    font-size: 0.6rem;
+  }
+
+  .conciliacao-btn-rodape {
+    margin-left: 0;
   }
 
   .conciliacao-col-corpo {
