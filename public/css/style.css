@@ -1943,28 +1943,6 @@ a:focus {
   font-variant-numeric: tabular-nums;
 }
 
-/* O "ver os N, por dia" que abre a lista dentro do card */
-.conciliacao-ver {
-  display: inline-block;
-  list-style: none;
-  padding: 3px 0;
-  font-size: 0.76rem;
-  color: var(--blue);
-  cursor: pointer;
-}
-
-.conciliacao-ver::-webkit-details-marker {
-  display: none;
-}
-
-.conciliacao-ver::before {
-  content: '▸ ';
-}
-
-details[open] > .conciliacao-ver::before {
-  content: '▾ ';
-}
-
 .conciliacao-col {
   display: flex;
   flex-direction: column;
