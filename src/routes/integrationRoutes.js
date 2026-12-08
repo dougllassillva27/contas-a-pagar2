@@ -31,7 +31,19 @@ module.exports = function (repo, apiAuth) {
    */
   router.post('/api/v1/integracao/lancamentos', integracaoLimiter, apiAuth, async (req, res) => {
     try {
-      const { descricao, valor, tipo, parcelas, total_parcelas, parcela_atual, terceiro, usuario_id } = req.body;
+      const {
+        descricao,
+        valor,
+        tipo,
+        parcelas,
+        total_parcelas,
+        parcela_atual,
+        terceiro,
+        usuario_id,
+        // valor total da compra quando ela é lançada em partes (rateio). Sem isso
+        // nenhuma parte casa com o aviso do banco e a captura fica pendente para sempre.
+        valor_compra,
+      } = req.body;
 
       // Validações básicas
       if (!descricao || typeof descricao !== 'string') {
@@ -106,8 +118,14 @@ module.exports = function (repo, apiAuth) {
 
       // Se essa compra já estava na fila de captura (notificação do celular), ela
       // fecha aqui: o WhatsApp, o bot e o widget também precisam "dar baixa".
+      // `valor_compra` é o total da compra quando ela veio em partes: o aviso do banco
+      // tem o total, então é ele que fecha, não a parte que acabou de ser lançada.
+      // `valor_compra` pode chegar como número (146.47) ou no formato do app ("146,47").
+      // parseValor trata ponto como separador de milhar, então número passa direto.
+      const leituraCompra = typeof valor_compra === 'number' ? valor_compra : parseValor(valor_compra);
+      const valorDaCompra = Number.isFinite(leituraCompra) && leituraCompra > 0 ? leituraCompra : null;
       await comprasCapturadasService.vincularPorLancamento(idUsuarioFinal, {
-        valor: valorFinal,
+        valor: valorDaCompra || valorFinal,
         data: dados.dataBase,
       });
 

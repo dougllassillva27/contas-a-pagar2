@@ -15,6 +15,7 @@ const {
 const { parseValor, normalizarParcelasPorTipo } = require('../../helpers/parseHelpers');
 const { formatarSucesso, formatarSucessoBulk, formatarErro } = require('./responseFormatter');
 const { STATUS, TIPO } = require('../../constants');
+const comprasCapturadasService = require('../../services/comprasCapturadasService');
 
 /**
  * Busca dinamicamente os usuários e monta o teclado principal inline.
@@ -488,6 +489,12 @@ async function finalizarEInserir(bot, chatId, repo) {
         },
         listaTerceiros
       );
+      // Compra dividida entre terceiros: o aviso do banco tem o TOTAL, então é o total
+      // que fecha a captura - não a parte de cada um.
+      await comprasCapturadasService.vincularPorLancamento(dados.usuarioId, {
+        valor: dados.valor,
+        data: new Date(),
+      });
       await bot.sendMessage(chatId, formatarSucessoBulk(dados, listaTerceiros, result.criados), {
         parse_mode: 'MarkdownV2',
       });
@@ -495,6 +502,10 @@ async function finalizarEInserir(bot, chatId, repo) {
       await repo.addLancamento(dados.usuarioId, {
         ...dados,
         // Asseguramos não passar o id para o insert, o resto já está estruturado
+      });
+      await comprasCapturadasService.vincularPorLancamento(dados.usuarioId, {
+        valor: dados.valor,
+        data: new Date(),
       });
       await bot.sendMessage(chatId, formatarSucesso(dados), { parse_mode: 'MarkdownV2' });
     }

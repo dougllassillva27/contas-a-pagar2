@@ -6,6 +6,7 @@ const express = require('express');
 const router = express.Router();
 const { parseValor } = require('../../helpers/parseHelpers');
 const syncService = require('../../services/syncService');
+const comprasCapturadasService = require('../../services/comprasCapturadasService');
 const asyncHandler = require('../../helpers/asyncHandler');
 const cache = require('../../helpers/cacheHelpers');
 const { classificarLancamento } = require('./classificacaoHelpers');
@@ -275,6 +276,14 @@ module.exports = function (repo) {
           };
           const terceirosUnicos = [...new Set(terceirosArr)];
           const resultado = await repo.addLancamentosBulk(req.session.user.id, dadosBase, terceirosUnicos);
+          // Compra dividida nasce de N lançamentos, mas o aviso do banco tem o TOTAL:
+          // fecha a captura pelo total, senão ela fica pendente para sempre.
+          await comprasCapturadasService.vincularPorLancamento(req.session.user.id, {
+            valor: parseValor(valor),
+            // O aviso é datado pelo dia da notificação, não pelo dia 10 que o app usa
+            // como convenção de vencimento. Passar `dataBase` aqui nunca casaria.
+            data: new Date(),
+          });
           // ✅ Sincronização dinâmica fire-and-forget (fallback vírgulas)
           setImmediate(async () => {
             try {
@@ -306,6 +315,14 @@ module.exports = function (repo) {
         totalParcelas: classificacao.pTotal,
         nomeTerceiro: nome_terceiro || null,
         dataBase,
+      });
+
+      // Lançamento manual também dá baixa no aviso de compra que estava na fila.
+      // Antes só a rota de integração fazia isso, e a compra ficava pedindo de novo.
+      await comprasCapturadasService.vincularPorLancamento(req.session.user.id, {
+        valor: parseValor(valor),
+        // mesma razão do rateio: o aviso segue o dia da notificação, não o dia 10
+        data: new Date(),
       });
 
       // ✅ Sincronização dinâmica fire-and-forget (modo normal)

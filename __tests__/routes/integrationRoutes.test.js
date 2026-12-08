@@ -87,6 +87,28 @@ describe('Rotas de Integração M2M (integrationRoutes)', () => {
     expect(repo.addLancamento).toHaveBeenCalled();
   });
 
+  // Compra dividida em partes: o aviso do banco tem o TOTAL, então é o total que fecha
+  // a captura. Sem `valor_compra` a parte nunca casa e a compra fica pendente para sempre
+  // (caso do IPTV em 07/12/2026: 4 lançamentos somando 146,47 e a captura aberta).
+  test('valor_compra fecha a captura pelo total, não pela parte', async () => {
+    repo.addLancamento.mockResolvedValue({ id: 30 });
+    comprasCapturadasService.vincularPorLancamento.mockClear();
+
+    // formato do app (string com vírgula) e número cru têm que funcionar igual
+    for (const valorCompra of ['146,47', 146.47]) {
+      const res = await request(app)
+        .post('/api/v1/integracao/lancamentos')
+        .set('x-api-key', 'teste-m2m-token')
+        .send({ descricao: 'IPTV 1 parte', valor: '29,29', valor_compra: valorCompra, tipo: 'unica', usuario_id: 1 });
+
+      expect(res.status).toBe(201);
+      expect(comprasCapturadasService.vincularPorLancamento).toHaveBeenLastCalledWith(
+        1,
+        expect.objectContaining({ valor: 146.47 })
+      );
+    }
+  });
+
   // ============================================================================
   // PARCELAS COM tipo=cartao — regressão de 14/10/2026
   //
