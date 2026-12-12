@@ -105,14 +105,15 @@ describe('confirmar com vários donos', () => {
     expect(r.lancamentos.map((l) => l.id)).toEqual([999, 1002]);
   });
 
-  test('parcelas: cada dono recebe uma linha de 3 parcelas, sem busca de equivalente', async () => {
+  test('parcelas: cada dono recebe uma linha de 3 parcelas com o valor da parcela dividido', async () => {
     await confirmar(1, 7, { terceiro: 'Eu,Casa', parcelas: 3 });
 
     expect(capturas.buscarEquivalenteParaVinculo).not.toHaveBeenCalled();
     const lista = lancamentos.addLancamentosComId.mock.calls[0][1];
+    // 100 em 3x = 33,34 na 1ª parcela; repartido entre 2 donos = 16,67 cada
     expect(lista.map((l) => [l.valor, l.parcelaAtual, l.totalParcelas])).toEqual([
-      [50, 1, 3],
-      [50, 1, 3],
+      [16.67, 1, 3],
+      [16.67, 1, 3],
     ]);
   });
 
@@ -121,6 +122,62 @@ describe('confirmar com vários donos', () => {
       codigo: 'donos_demais',
     });
     expect(lancamentos.addLancamentosComId).not.toHaveBeenCalled();
+    expect(capturas.reverterParaPendente).toHaveBeenCalled();
+  });
+});
+
+describe('confirmar com parcelas (Pendentes)', () => {
+  const capturaDe = (valor) =>
+    capturas.marcarConfirmando.mockResolvedValue({ ...CAPTURA, valor, estabelecimento: 'MAGALU.Magalu M' });
+
+  test('4x lança o valor da parcela do mês, não o total da compra', async () => {
+    capturaDe(168.32);
+
+    const r = await confirmar(1, 7, {
+      terceiro: 'Mãe',
+      parcelas: 4,
+      complemento: 'liquidificador Oster',
+    });
+
+    const dados = lancamentos.addLancamentoComId.mock.calls[0][1];
+    expect(dados).toMatchObject({
+      valor: 42.08,
+      parcelaAtual: 1,
+      totalParcelas: 4,
+      nomeTerceiro: 'Mãe',
+    });
+    expect(dados.descricao).toContain('(liquidificador Oster)');
+    // O total da compra volta na resposta para quem precisar fechar a captura.
+    expect(r).toMatchObject({ valor: 42.08, valorCompra: 168.32, parcelas: 4 });
+  });
+
+  test('divisão quebrada põe a sobra de centavos na 1ª parcela', async () => {
+    await confirmar(1, 7, { terceiro: 'Eu', parcelas: 3 });
+
+    expect(lancamentos.addLancamentoComId.mock.calls[0][1]).toMatchObject({
+      valor: 33.34,
+      parcelaAtual: 1,
+      totalParcelas: 3,
+    });
+  });
+
+  test('"Casa 3x" digitado no celular segue a mesma regra', async () => {
+    await confirmar(1, 7, { resposta: 'Casa 3x' });
+
+    expect(lancamentos.addLancamentoComId.mock.calls[0][1]).toMatchObject({
+      valor: 33.34,
+      parcelaAtual: 1,
+      totalParcelas: 3,
+    });
+  });
+
+  test('valor pequeno demais para parcelar é recusado e a captura volta para a fila', async () => {
+    capturaDe(0.01);
+
+    await expect(confirmar(1, 7, { terceiro: 'Eu', parcelas: 4 })).rejects.toMatchObject({
+      codigo: 'valor_parcela_invalido',
+    });
+    expect(lancamentos.addLancamentoComId).not.toHaveBeenCalled();
     expect(capturas.reverterParaPendente).toHaveBeenCalled();
   });
 });

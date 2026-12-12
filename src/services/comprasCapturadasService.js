@@ -126,7 +126,17 @@ function dividirValor(valor, partes) {
 // (centavos distribuídos). Reserva os equivalentes ANTES de inserir, senão a
 // segunda metade (mesmo valor) casaria com a primeira recém-criada e o split
 // sairia com um lançamento só.
-async function confirmarDividida({ usuarioId, id, captura, donos, valor, descricao, parcelas, dataCompra }) {
+async function confirmarDividida({
+  usuarioId,
+  id,
+  captura,
+  donos,
+  valor,
+  valorCompra,
+  descricao,
+  parcelas,
+  dataCompra,
+}) {
   const valores = dividirValor(valor, donos.length);
 
   const reservados = [];
@@ -182,6 +192,7 @@ async function confirmarDividida({ usuarioId, id, captura, donos, valor, descric
     lancamentos: criados,
     descricao,
     valor,
+    valorCompra: valorCompra != null ? valorCompra : valor,
     parcelas,
   };
 }
@@ -247,8 +258,29 @@ async function confirmar(usuarioId, id, dados = {}) {
       throw new ErroCaptura('no máximo 5 donos numa compra', 'donos_demais');
     }
 
+    // O app guarda o valor DA PARCELA em cada lançamento: é o que a cópia mensal
+    // replica e o que o SUM(Valor) do painel soma. A captura traz o total da
+    // compra, então dividir aqui é o que impede o mês de nascer N vezes inflado
+    // (R$ 168,32 em 4x virava 168,32 neste mês e nos três seguintes). A sobra de
+    // centavos fica na primeira parcela, mesma regra do rateio.
+    const partesParcela = parcelas ? dividirValor(valor, parcelas) : null;
+    if (partesParcela && partesParcela.some((parte) => parte <= 0)) {
+      throw new ErroCaptura('valor pequeno demais para parcelar', 'valor_parcela_invalido');
+    }
+    const valorLancamento = partesParcela ? partesParcela[0] : valor;
+
     if (donos.length > 1) {
-      return await confirmarDividida({ usuarioId, id, captura, donos, valor, descricao, parcelas, dataCompra });
+      return await confirmarDividida({
+        usuarioId,
+        id,
+        captura,
+        donos,
+        valor: valorLancamento,
+        valorCompra: valor,
+        descricao,
+        parcelas,
+        dataCompra,
+      });
     }
 
     // Compra que já existe no app: vincula em vez de duplicar.
@@ -283,7 +315,7 @@ async function confirmar(usuarioId, id, dados = {}) {
 
     const lancamentoId = await lancamentos.addLancamentoComId(usuarioId, {
       descricao,
-      valor,
+      valor: valorLancamento,
       tipo: TIPO.CARTAO,
       categoria: null,
       status: STATUS.PENDENTE,
@@ -294,7 +326,14 @@ async function confirmar(usuarioId, id, dados = {}) {
     });
 
     await capturas.marcarConfirmada(id, lancamentoId);
-    return { vinculado: false, lancamentoId, descricao, valor, parcelas };
+    return {
+      vinculado: false,
+      lancamentoId,
+      descricao,
+      valor: valorLancamento,
+      valorCompra: valor,
+      parcelas,
+    };
   } catch (err) {
     // Nunca deixa a compra presa em "confirmando": volta para o estado anterior.
     await capturas.reverterParaPendente(id, statusAnterior);

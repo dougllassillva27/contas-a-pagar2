@@ -92,13 +92,49 @@ function opcoesParcelas() {
   return opcoes.join('');
 }
 
+// Mesma repartição de centavos do servidor (comprasCapturadasService.dividirValor):
+// a sobra vai para as primeiras parcelas. Aqui serve só para mostrar, antes de
+// lançar, quanto cada parcela vai valer.
+function dividirValor(valor, partes) {
+  const total = Math.round(Number(valor) * 100);
+  const n = Math.max(1, Math.floor(partes));
+  const base = Math.floor(total / n);
+  const sobra = total - base * n;
+  return Array.from({ length: n }, (_, i) => (base + (i < sobra ? 1 : 0)) / 100);
+}
+
+// "4x de R$ 42,08" quando fecha exato. Quando sobra centavo, mostra o valor da 1ª,
+// que é o que o lançamento do mês guarda (a cópia mensal replica esse valor).
+function textoParcelas(valor, parcelas) {
+  const total = Number(valor);
+  if (!(parcelas > 1) || !(total > 0)) return '';
+  const partes = dividirValor(total, parcelas);
+  const primeira = partes[0];
+  const demais = partes[partes.length - 1];
+  if (primeira === demais) return `${parcelas}x de ${brl(primeira)}`;
+  return `${parcelas}x · 1ª de ${brl(primeira)}`;
+}
+
+function atualizarPreviewParcelas(div) {
+  if (!div) return;
+  const alvo = div.querySelector('.entrada-parcela');
+  if (!alvo) return;
+  const seletor = div.querySelector('.entrada-parcelas');
+  const parcelas = seletor ? parseInt(seletor.value, 10) : 1;
+  const campo = div.querySelector('.entrada-valor-input');
+  const valor = campo ? lerValorDigitado(campo.value) : Number(div.dataset.valor);
+  const texto = textoParcelas(valor, parcelas);
+  alvo.textContent = texto;
+  alvo.hidden = !texto;
+}
+
 function linha(item, donos) {
   const valor = item.valor == null ? null : Number(item.valor);
   const titulo = item.estabelecimento || item.titulo || 'Compra no cartão';
   const final = item.cartao_final ? ` · final ${escapeHTML(item.cartao_final)}` : '';
   const semValor = valor == null;
 
-  return `<div class="entrada-linha" data-id="${item.id}">
+  return `<div class="entrada-linha" data-id="${item.id}" data-valor="${valor == null ? '' : valor}">
       <div class="entrada-esq">
         <span class="entrada-desc">${escapeHTML(titulo)}</span>
         <span class="entrada-sub">${escapeHTML(maiuscula(dataHora(item.ocorrida_em || item.criado_em)))}${final}${
@@ -106,11 +142,14 @@ function linha(item, donos) {
   }</span>
       </div>
       <div class="entrada-dir">
-        ${
-          semValor
-            ? `<input class="entrada-valor-input" type="text" inputmode="decimal" placeholder="valor" aria-label="Valor da compra">`
-            : `<span class="entrada-valor">${brl(valor)}</span>`
-        }
+        <div class="entrada-valor-bloco">
+          ${
+            semValor
+              ? `<input class="entrada-valor-input" type="text" inputmode="decimal" placeholder="valor" aria-label="Valor da compra">`
+              : `<span class="entrada-valor">${brl(valor)}</span>`
+          }
+          <span class="entrada-parcela" hidden></span>
+        </div>
         <div class="entrada-acoes">
           ${pilulasDonos(donos)}
           <input class="entrada-dono-livre" type="text" placeholder="Terceiro" aria-label="Quem fez a compra" autocomplete="off">
@@ -417,10 +456,21 @@ function ligarEventos() {
 
   // Digitar o nome desfaz a pílula marcada: o campo é a verdade.
   corpo.addEventListener('input', (evento) => {
+    if (evento.target.classList.contains('entrada-valor-input')) {
+      atualizarPreviewParcelas(evento.target.closest('.entrada-linha'));
+      return;
+    }
     if (!evento.target.classList.contains('entrada-dono-livre')) return;
     const div = evento.target.closest('.entrada-linha');
     evento.target.classList.remove('entrada-invalido');
     div?.querySelectorAll('.entrada-pilula').forEach((p) => p.classList.remove('ativo'));
+  });
+
+  // Trocar o seletor de parcelas atualiza o "4x de R$ 42,08" na hora: o valor
+  // cheio da captura continua escrito, o selo diz o que vai ser lançado.
+  corpo.addEventListener('change', (evento) => {
+    if (!evento.target.classList.contains('entrada-parcelas')) return;
+    atualizarPreviewParcelas(evento.target.closest('.entrada-linha'));
   });
 
   // Enter no campo de descrição lança a compra (uma mão no volante, outra no celular)
