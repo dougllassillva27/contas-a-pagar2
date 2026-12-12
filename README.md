@@ -151,7 +151,8 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 - **Rateio 1:N**: uma cobrança no banco pode corresponder a vários lançamentos no app (compra dividida entre pessoas). A soma precisa bater para casar, e ambiguidade é rejeitada em vez de adivinhada
 - **Respeita o ciclo da fatura**: usa o `balanceCloseDate` do cartão, então cobrança feita depois do fechamento cai na fatura seguinte
 - **Previstos fora do ciclo**: cobrança recorrente que ainda não apareceu no banco fica em "Aguardando cobrança", sem virar falso positivo
-- **Sincronização manual**: o cache da Pluggy só é atualizado quando solicitado (`POST /api/conciliacao/sincronizar`, botão "Sincronizar banco")
+- **Cache de 12h**: o cache da Pluggy (`pluggy_sync`) só é relido da API quando passa de 12 horas, porque o conector atualiza fatura e transações cerca de uma vez por dia. O botão "Sincronizar banco" continua para forçar (`POST /api/conciliacao/sincronizar`), e nesse caso também pede atualização ao conector (`PATCH /items`), que pode ser recusada com 409 (a tela mostra o motivo)
+- **Fatura do banco**: o botão "Fatura do banco" (`GET /api/conciliacao/fatura-banco`) abre as compras do ciclo aberto lidas do mesmo cache do diff, cada linha com o que existe no app (casado, rateio, valor diferente ou não lancei) e a soma do que está sem par no topo
 - **Marcação em lote**: os itens casados podem ser marcados como conferidos de uma vez pelo endpoint existente `/api/lancamentos/conferido-extrato-lote`
 - **Histórico de faturas**: cada sincronização guarda um snapshot em `pluggy_faturas` (o `pluggy_sync` só tem a fatura aberta). Serve para testar mudanças de regra em vários meses; `src/scripts/backfillPluggyHistorico.js --meses 6 --aplicar` popula os meses anteriores pela API
 
@@ -177,6 +178,7 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 - **Token por aparelho**: a tabela `dispositivos` guarda só o hash, revogável por `node src/scripts/criarDispositivo.js --revogar <id>`. O `API_TOKEN` global nunca vai para o APK
 - **Ignorar é reversível**: o `×` pede confirmação (modal do app) e o cabeçalho da tela mostra `ignoradas (N)`, com **Recuperar** em cada linha. `POST /api/compras-capturadas/:id/restaurar` devolve para a fila; só compra `ignorada` volta
 - **Tela Pendentes**: o que não foi classificado no celular aparece no app web (atalho `Alt + E`), com pílulas de dono que **preenchem** o campo `Terceiro` (digitável, para nome novo), seletor de parcelas e faixa de "captura parada há N dias". Quem lança é o botão **Lançar**
+- **Parcela do mês, não o total**: o seletor `4x` lança o **valor da parcela** (R$ 168,32 em 4x vira R$ 42,08 com `parcela 1/4`), com o selo `4x de R$ 42,08` embaixo do valor cheio que veio da notificação. Vale igual para `Davi 3x` digitado no celular e para o rateio (`Eu,Mãe` divide também a parcela). As parcelas seguintes nascem mês a mês pela cópia mensal
 - **Fecha nos dois sentidos**: compra lançada pelo WhatsApp, bot, widget ou digitação também dá baixa na fila, e o que foi classificado na Pendentes não duplica na conciliação
 
 ---
@@ -690,7 +692,7 @@ Acesse: `http://localhost:3000`
 
 ## 🧪 Testes Automatizados (Jest & Supertest)
 
-A aplicação possui uma suíte de testes robusta contendo **409 testes automatizados** com execução ultrarrápida (~11s totais). Estado atual: 407 passando, 1 skipped e 1 falha pré-existente conhecida no motor de conciliação (`recorrência precisa de âncora`).
+A aplicação possui uma suíte de testes robusta contendo **468 testes automatizados** com execução ultrarrápida (~12s totais). Estado atual: 467 passando e 1 skipped.
 
 - **Captura por notificação**: parser do texto do banco testado com as notificações reais (valor, cartão, data, hora, estabelecimento), interpretação da resposta digitada (`Mãe mercado`, `Davi 3x`) e rotas M2M cobrindo reenvio, pacote fora da lista, duplicata, mês fechado e compra sem valor.
 

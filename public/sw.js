@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dodo-finance-077b9e02';
+const CACHE_NAME = 'dodo-finance-0909a9c4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting(); // Força atualização imediata, ignorando ciclo de vida padrão do PWA

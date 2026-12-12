@@ -168,6 +168,34 @@ async function listarTransacoes({ accountId, de, ate, maxPaginas = 40 } = {}) {
   return todas;
 }
 
+// PATCH /items dispara a atualização do conector. A Pluggy limita o intervalo por
+// item (1 hora em app nova) e responde 409 quando o item já está sincronizando:
+// o motivo tem que chegar legível na tela, senão o botão parece quebrado.
+async function forcarAtualizacao() {
+  const c = config();
+  if (!c.itemId) return { ok: false, erro: 'PLUGGY_ITEM_ID ausente no .env' };
+  const apiKey = await obterApiKey();
+  try {
+    await chamar(`/items/${encodeURIComponent(c.itemId)}`, { apiKey, method: 'PATCH', body: {} });
+    return { ok: true };
+  } catch (err) {
+    const detalhe = String(err.message || '').split(': ').pop() || err.message;
+    if (err.status === 409) {
+      const jaRodando = /ALREADY_UPDATING|ITEM_IS_ALREADY/i.test(detalhe);
+      return {
+        ok: false,
+        erro: jaRodando
+          ? 'O conector já está sincronizando agora. Aguarde alguns minutos.'
+          : `O conector recusou a atualização: ${detalhe}`,
+      };
+    }
+    if (err.status === 429) {
+      return { ok: false, erro: `Limite de atualizações da Pluggy: aguarde ${err.retryAfter || '1 hora'} e tente de novo.` };
+    }
+    return { ok: false, erro: err.message };
+  }
+}
+
 function intervaloDoMes(mes, ano) {
   const mm = String(mes).padStart(2, '0');
   const proximoMes = Number(mes) === 12 ? 1 : Number(mes) + 1;
@@ -186,6 +214,7 @@ module.exports = {
   contaCartao,
   listarFaturas,
   listarTransacoes,
+  forcarAtualizacao,
   intervaloDoMes,
   _resetCache: () => {
     cache = { apiKey: null, expira: 0 };

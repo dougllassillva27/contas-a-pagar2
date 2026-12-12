@@ -12,12 +12,14 @@ jest.mock('../../src/services/pluggyService', () => ({
   contaCartao: jest.fn(),
   listarFaturas: jest.fn(),
   listarTransacoes: jest.fn(),
+  forcarAtualizacao: jest.fn(),
 }));
 
 const request = require('supertest');
 const express = require('express');
 const session = require('express-session');
 
+const pluggy = require('../../src/services/pluggyService');
 const conciliacaoRoutes = require('../../src/routes/conciliacao/conciliacaoRoutes');
 
 const USUARIO = { id: 1, nome: 'Dodo', login: 'dodo' };
@@ -165,5 +167,120 @@ describe('GET /api/conciliacao/cartao — recorte', () => {
     expect(res.body.totais.banco.total).toBe(61.46);
     expect(res.body.faltando[0].valor).toBe(61.46);
     expect(res.body.faltando[0].moedaOriginal).toEqual({ codigo: 'USD', valor: 10 });
+  });
+});
+
+describe('GET /api/conciliacao/fatura-banco — fatura aberta com o pareamento', () => {
+  const compra = (desc, valor, iso) => ({
+    description: desc,
+    amount: valor,
+    date: iso,
+    status: 'PENDING',
+    creditCardMetadata: { billPostDate: iso },
+  });
+
+  test('cada linha vem com o que o app tem: casado, rateio ou sem par', async () => {
+    repo.getPluggySync.mockResolvedValue(
+      syncCom([compra('POSTO ROTA 239', 200, '2026-12-01'), compra('PADARIA CENTRAL', 15.5, '2026-12-02')])
+    );
+    repo.getLancamentosCartaoMes.mockResolvedValue([
+      { id: 10, descricao: '01/12 POSTO ROTA 239', valor: 200, venc: '2026-12-01' },
+    ]);
+
+    const res = await request(app).get('/api/conciliacao/fatura-banco');
+
+    expect(res.status).toBe(200);
+    expect(res.body.linhas).toHaveLength(2);
+    // mais recente primeiro, como extrato de banco
+    expect(res.body.linhas[0].descricao).toBe('PADARIA CENTRAL');
+    expect(res.body.linhas[0].noApp).toBe('sem_par');
+    expect(res.body.linhas[0].app).toBeNull();
+    expect(res.body.linhas[1].descricao).toBe('POSTO ROTA 239');
+    expect(res.body.linhas[1].noApp).toBe('casado');
+    expect(res.body.linhas[1].app.descricao).toContain('POSTO ROTA');
+    expect(res.body.resumo).toEqual({ linhas: 2, semPar: 1, valorSemPar: 15.5 });
+  });
+
+  test('valor cheio da fatura é marcado como rateio, com as partes', async () => {
+    repo.getPluggySync.mockResolvedValue(syncCom([compra('PICPAY*DOUGLAS OLIVE', 146.47, '2026-12-07')]));
+    repo.getLancamentosCartaoMes.mockResolvedValue([
+      { id: 1, descricao: '07/12 PICPAY.DOUGLAS (IPTV mensal, 2 partes)', valor: 58.6, venc: '2026-12-07' },
+      { id: 2, descricao: '07/12 PICPAY.DOUGLAS (IPTV mensal, 1 parte)', valor: 29.29, venc: '2026-12-07' },
+      { id: 3, descricao: '07/12 PICPAY.DOUGLAS (IPTV mensal, 1 parte)', valor: 29.29, venc: '2026-12-07' },
+      { id: 4, descricao: '07/12 PICPAY.DOUGLAS (IPTV mensal, 1 parte)', valor: 29.29, venc: '2026-12-07' },
+    ]);
+
+    const res = await request(app).get('/api/conciliacao/fatura-banco');
+
+    expect(res.body.linhas[0].noApp).toBe('rateio');
+    expect(res.body.linhas[0].partes).toHaveLength(4);
+    expect(res.body.resumo.semPar).toBe(0);
+  });
+
+  test('cache dentro das 12h não chama a Pluggy', async () => {
+    repo.getPluggySync.mockResolvedValue(syncCom([compra('PADARIA CENTRAL', 15.5, '2026-12-02')]));
+
+    await request(app).get('/api/conciliacao/fatura-banco');
+
+    expect(pluggy.listarTransacoes).not.toHaveBeenCalled();
+    expect(repo.salvarPluggySync).not.toHaveBeenCalled();
+  });
+
+  test('cache com mais de 12h sincroniza antes de mostrar', async () => {
+    const velho = syncCom([compra('PADARIA CENTRAL', 15.5, '2026-12-02')]);
+    velho.atualizadoEm = new Date(Date.now() - 13 * 60 * 60 * 1000).toISOString();
+    const novo = syncCom([compra('PADARIA CENTRAL', 15.5, '2026-12-02'), compra('MAGALU', 42.08, '2026-12-03')]);
+
+    repo.getPluggySync.mockResolvedValueOnce(velho).mockResolvedValueOnce(novo);
+    pluggy.contaCartao.mockResolvedValue({ id: 'acc-1', name: 'UNIQUE', number: '7509', fechamento: null });
+    pluggy.listarFaturas.mockResolvedValue([{ id: 'f1', vencimento: '2026-12-08', total: 57.58, fecha: null }]);
+    pluggy.listarTransacoes.mockResolvedValue([compra('MAGALU', 42.08, '2026-12-03')]);
+
+    const res = await request(app).get('/api/conciliacao/fatura-banco');
+
+    expect(pluggy.listarTransacoes).toHaveBeenCalled();
+    expect(res.body.linhas).toHaveLength(2);
+  });
+
+  test('Pluggy fora do ar mantém o cache antigo com aviso', async () => {
+    const velho = syncCom([compra('PADARIA CENTRAL', 15.5, '2026-12-02')]);
+    velho.atualizadoEm = new Date(Date.now() - 13 * 60 * 60 * 1000).toISOString();
+    repo.getPluggySync.mockResolvedValue(velho);
+    pluggy.contaCartao.mockRejectedValue(new Error('Pluggy HTTP 502 em GET /accounts'));
+
+    const res = await request(app).get('/api/conciliacao/fatura-banco');
+
+    expect(res.status).toBe(200);
+    expect(res.body.linhas).toHaveLength(1);
+    expect(res.body.aviso).toContain('Pluggy HTTP 502');
+  });
+});
+
+describe('POST /api/conciliacao/sincronizar', () => {
+  const compra = (desc, valor, iso) => ({
+    description: desc,
+    amount: valor,
+    date: iso,
+    status: 'PENDING',
+    creditCardMetadata: { billPostDate: iso },
+  });
+
+  test('pede atualização ao conector e repassa o motivo quando a Pluggy recusa', async () => {
+    pluggy.contaCartao.mockResolvedValue({ id: 'acc-1', name: 'UNIQUE', number: '7509', fechamento: null });
+    pluggy.listarFaturas.mockResolvedValue([{ id: 'f1', vencimento: '2026-12-08', total: 15.5, fecha: null }]);
+    pluggy.listarTransacoes.mockResolvedValue([compra('PADARIA CENTRAL', 15.5, '2026-12-02')]);
+    pluggy.forcarAtualizacao.mockResolvedValue({
+      ok: false,
+      erro: 'O conector já está sincronizando agora. Aguarde alguns minutos.',
+    });
+
+    const res = await request(app).post('/api/conciliacao/sincronizar');
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(pluggy.forcarAtualizacao).toHaveBeenCalled();
+    // a leitura acontece mesmo com o pedido recusado: o cache é atualizado
+    expect(repo.salvarPluggySync).toHaveBeenCalled();
+    expect(res.body.conectorMotivo).toContain('já está sincronizando');
   });
 });

@@ -270,8 +270,12 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
   const ehPagamentoFatura = (t) => /pagamento\s*(de\s*)?fatura|pagto\s*fatura/i.test(descricaoDe(t));
 
   const banco = transacoes
-    .filter((t) => valorDe(t) !== 0 && !ehPagamentoFatura(t))
-    .map((t) => ({ ...t, _valor: valorDe(t), _desc: descricaoDe(t), _data: dataDe(t) }))
+    .map((t, idx) => ({ t, idx }))
+    .filter(({ t }) => valorDe(t) !== 0 && !ehPagamentoFatura(t))
+    // _indice: posição da transação na lista de entrada. As regras abaixo trabalham
+    // com cópias (`{...t}`), então quem precisa dizer "esta linha do resultado é
+    // aquela transação da tela" usa o índice, não identidade de objeto.
+    .map(({ t, idx }) => ({ ...t, _indice: idx, _valor: valorDe(t), _desc: descricaoDe(t), _data: dataDe(t) }))
     .sort((a, b) => Math.abs(b._valor) - Math.abs(a._valor));
 
   const app = lancamentos
@@ -327,11 +331,21 @@ function conciliar({ transacoes = [], lancamentos = [], recorrencias = [], hoje 
     // dinheiro aparecia em "falta lançar" e em "aguardando cobrança"). Só aceita
     // aproximado quando tem âncora de descrição ou quando é o único candidato.
     const ancoradosValor = candidatos.filter(({ l }) => similaridade(l._desc, t._desc) >= LIMIAR_DESCRICAO);
+    // ...e "único candidato" NÃO vale quando o mesmo estabelecimento tem 2+ partes
+    // ainda livres: isso é rateio (uma compra dividida entre pessoas), e quem decide
+    // ali é a soma das partes (regras 4/4a/4b). Sem esta trava o valor cheio da
+    // fatura ia para um terceiro só por estar dentro da tolerância e as partes
+    // ficavam em "falta aparecer na fatura" como se o banco não as tivesse cobrado.
+    // Medido em 11/12/2026: PICPAY 146,47 (4 partes) casou com um AIRBNB de 146,67,
+    // MERCADO 39,90 (2x19,95) com um Nescafé de 39,79 e CLARO FLEX 39,99 com uma
+    // parafusadeira de 40,03.
+    const mesmoEstabelecimentoLivre =
+      disponiveis().filter((l) => similaridade(l._desc, t._desc) >= LIMIAR_ANCORA).length >= 2;
     const baseValor = exatos.length
       ? exatos
       : ancoradosValor.length
         ? ancoradosValor
-        : candidatos.length === 1
+        : candidatos.length === 1 && !mesmoEstabelecimentoLivre
           ? candidatos
           : [];
     if (!baseValor.length) continue;

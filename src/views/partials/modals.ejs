@@ -265,9 +265,14 @@
 
     <div class="app-compare-wrapper" style="justify-content: space-between; align-items: center; gap: 10px;">
       <span class="app-compare-label" id="conciliacaoFonte">Última sincronização: -</span>
-      <button class="btn-secondary" style="font-size: 0.75rem; padding: 4px 10px; white-space: nowrap;" onclick="sincronizarBanco()">
-        Sincronizar banco
-      </button>
+      <span style="display: flex; gap: 6px; flex-shrink: 0;">
+        <button class="btn-secondary" style="font-size: 0.75rem; padding: 4px 10px; white-space: nowrap;" onclick="abrirFaturaBanco()">
+          Fatura do banco
+        </button>
+        <button class="btn-secondary" style="font-size: 0.75rem; padding: 4px 10px; white-space: nowrap;" onclick="sincronizarBanco()">
+          Sincronizar banco
+        </button>
+      </span>
     </div>
 
     <div id="conciliacaoCorpo" class="conciliacao-corpo">

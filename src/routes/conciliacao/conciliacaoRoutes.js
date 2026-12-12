@@ -26,7 +26,11 @@ const {
   valorEmBrl,
 } = require('../../services/conciliacaoService');
 
-const TTL_CACHE_MS = 15 * 60 * 1000; // 15 min: evita bater na API a cada F5
+// A Pluggy busca fatura e transações cerca de uma vez por dia (e mediu-se ~2 dias
+// entre a compra e a linha aparecer). Sincronizar de 15 em 15 min era chamada à API
+// que não podia devolver nada novo: 12 h alinha a tela ao ritmo do conector. O botão
+// "Sincronizar banco" continua disponível para quem quiser forçar.
+const TTL_CACHE_MS = 12 * 60 * 60 * 1000;
 const DIAS_JANELA = 45; // busca transações cobrindo o ciclo atual
 
 function hojeISO() {
@@ -50,6 +54,101 @@ function ehProjecao(t) {
   return !meta.billPostDate && (!previsao || previsao.startsWith('0001'));
 }
 
+// Pagamento de fatura não é compra: se entrar, a fatura "aberta" dá negativo.
+function ehPagamentoFatura(t) {
+  return /pagamento\s*(de\s*)?fatura|pagto\s*fatura/i.test(t.description || '');
+}
+
+// Cache compartilhado pelo diff e pelo extrato: só chama a Pluggy quando o
+// pluggy_sync passou de TTL_CACHE_MS (ou não existe). Quando a chamada falha e já
+// havia cache, devolve o cache antigo com aviso em vez de derrubar a tela.
+async function carregarSync(userId, repo) {
+  const sync = await repo.getPluggySync(userId);
+  const idade = sync && sync.atualizadoEm ? Date.now() - new Date(sync.atualizadoEm).getTime() : Infinity;
+  if (idade <= TTL_CACHE_MS) return { sync, aviso: null };
+  try {
+    await sincronizar(userId, repo);
+    return { sync: await repo.getPluggySync(userId), aviso: null };
+  } catch (err) {
+    return { sync, aviso: err.message };
+  }
+}
+
+// Fatura do banco para o painel da tela: usa o MESMO cache do diff (pluggy_sync) e
+// só vai à Pluggy quando o cache passou de TTL_CACHE_MS. Cada linha vem com o que
+// existe no app (casado, rateio, valor diferente, sem par), porque é isso que
+// responde "essa compra o banco mostrou e eu não lancei?".
+async function lerFaturaDoBanco(userId, repo) {
+  if (!pluggy.estaConfigurado()) {
+    return { configurado: false, motivo: 'PLUGGY_* não configurado no .env' };
+  }
+
+  const { sync, aviso } = await carregarSync(userId, repo);
+  if (!sync) return { configurado: true, erro: aviso || 'Nenhuma sincronização disponível' };
+
+  const transacoes = (sync.transacoes || []).filter((t) => !ehProjecao(t));
+  const faixa = faixaDeDatas(transacoes);
+
+  // Mesma competência de lançamentos que o diff do modal compara.
+  const recorte = resolverRecorte({
+    transacoes,
+    faturaVencimento: sync.faturaVencimento,
+    hojeMes: new Date().getMonth() + 1,
+    hojeAno: new Date().getFullYear(),
+  });
+  const lancamentos = transacoes.length ? await repo.getLancamentosCartaoMes(userId, recorte.mes, recorte.ano) : [];
+  const recorrencias = await repo.listarRecorrencias(userId, { somenteAtivas: false });
+  const diff = conciliar({ transacoes, lancamentos, recorrencias, hoje: hojeISO() });
+
+  // O motor copia as transações: o pareamento é ligado por `_indice`, a posição na
+  // lista que passamos, nunca por identidade de objeto.
+  const selo = new Map();
+  for (const c of diff.casados) selo.set(c.banco._indice, { noApp: 'casado', app: c.app });
+  for (const r of diff.rateios) selo.set(r.banco._indice, { noApp: 'rateio', partes: r.apps });
+  for (const d of diff.divergentes) selo.set(d.banco._indice, { noApp: 'divergente', app: d.app });
+
+  const linhas = transacoes
+    .map((t, idx) => ({ t, idx }))
+    .sort((a, b) => String(b.t.date || '').localeCompare(String(a.t.date || '')))
+    .map(({ t, idx }) => {
+      const s = selo.get(idx) || { noApp: 'sem_par' };
+      return {
+        descricao: t.description || '',
+        valor: valorEmBrl(t),
+        moedaOriginal:
+          t.currencyCode && t.currencyCode !== 'BRL' ? { codigo: t.currencyCode, valor: Number(t.amount) || 0 } : null,
+        data: formatarData(t.date),
+        status: t.status || null,
+        parcela:
+          t.creditCardMetadata && t.creditCardMetadata.installmentNumber
+            ? `${t.creditCardMetadata.installmentNumber}/${t.creditCardMetadata.totalInstallments || '?'}`
+            : null,
+        noApp: s.noApp,
+        app: s.app ? apresentarLancamento(s.app) : null,
+        partes: (s.partes || []).map(apresentarLancamento),
+      };
+    });
+
+  const semPar = linhas.filter((l) => l.noApp === 'sem_par');
+  return {
+    configurado: true,
+    cartao: { label: sync.cartaoLabel, accountId: sync.accountId },
+    fatura: {
+      total: Number(linhas.reduce((s, l) => s + Number(l.valor || 0), 0).toFixed(2)),
+      de: faixa.de,
+      ate: faixa.ate,
+      vencimento: sync.faturaVencimento,
+    },
+    resumo: {
+      linhas: linhas.length,
+      semPar: semPar.length,
+      valorSemPar: Number(semPar.reduce((s, l) => s + Number(l.valor || 0), 0).toFixed(2)),
+    },
+    atualizadoEm: sync.atualizadoEm,
+    linhas,
+    aviso: aviso || undefined,
+  };
+}
 function transacoesDaFaturaAberta(transacoes) {
   return transacoes.filter((t) => {
     if (!t || ehProjecao(t)) return false;
@@ -165,13 +264,26 @@ async function sincronizar(userId, repo) {
   const conta = await pluggy.contaCartao();
   if (!conta) return { erro: 'Nenhuma conta de cartão encontrada no item Pluggy', configurado: true };
 
+  // Pedido de atualização ao conector, best-effort: a Pluggy aceita 1 por hora por
+  // item e responde 409 quando já está sincronizando. Recusa aqui não impede ler o
+  // que já está disponível, então só registra o motivo para a tela mostrar.
+  let conector = 'nao_pedido';
+  let conectorMotivo = null;
+  try {
+    const pedido = (await pluggy.forcarAtualizacao()) || { ok: false };
+    conector = pedido.ok ? 'pedido' : 'recusado';
+    if (!pedido.ok) conectorMotivo = pedido.erro || 'A Pluggy não aceitou o pedido de atualização agora.';
+  } catch (err) {
+    conector = 'recusado';
+    conectorMotivo = err.message;
+  }
+
   const faturas = await pluggy.listarFaturas(conta.id);
   const hoje = hojeISO();
   const transacoes = await pluggy.listarTransacoes({ accountId: conta.id, de: deslocar(hoje, -DIAS_JANELA), ate: deslocar(hoje, 1) });
 
   // Fatura aberta: a próxima a vencer. As transações PENDING são as que a compõem.
   // Pagamento de fatura não é compra: fora do total (senão a fatura "aberta" dá negativo).
-  const ehPagamentoFatura = (t) => /pagamento\s*(de\s*)?fatura|pagto\s*fatura/i.test(t.description || '');
   const proxima = faturas.find((f) => f.vencimento && f.vencimento >= hoje) || null;
   const abertas = transacoesDaFaturaAberta(transacoes).filter((t) => !ehPagamentoFatura(t));
   const totalAberto = abertas.reduce((s, t) => s + valorEmBrl(t), 0);
@@ -199,7 +311,7 @@ async function sincronizar(userId, repo) {
       console.error('Falha ao gravar histórico da fatura:', err.message);
     }
   }
-  return { ok: true, configurado: true, ...dados, transacoes: undefined };
+  return { ok: true, configurado: true, conector, conectorMotivo, ...dados, transacoes: undefined };
 }
 
 module.exports = function (repo) {
@@ -216,9 +328,11 @@ module.exports = function (repo) {
       }
 
       let sync = await repo.getPluggySync(userId);
-      const velho = !sync || !sync.atualizadoEm || Date.now() - new Date(sync.atualizadoEm).getTime() > TTL_CACHE_MS;
+      const idadeCache = sync && sync.atualizadoEm ? Date.now() - new Date(sync.atualizadoEm).getTime() : Infinity;
 
-      if (velho) {
+      // Dentro do TTL não chama a Pluggy: o conector muda uma vez por dia e a tela
+      // é a mesma coisa. Fora dele, sincroniza (registrando aviso em vez de quebrar).
+      if (idadeCache > TTL_CACHE_MS) {
         try {
           await sincronizar(userId, repo);
           sync = await repo.getPluggySync(userId);
@@ -301,14 +415,35 @@ module.exports = function (repo) {
     })
   );
 
+  // --- Fatura como está no banco (leitura direta, sem cache) ------------------
+  router.get(
+    '/api/conciliacao/fatura-banco',
+    asyncHandler(async (req, res) => {
+      const dados = await lerFaturaDoBanco(req.session.user.id, repo);
+      if (dados.configurado === false) return res.json(dados);
+      if (dados.erro) return res.status(400).json(dados);
+      return res.json(dados);
+    })
+  );
+
   // --- Sincronização manual --------------------------------------------------
+  // Pede atualização ao conector e relê a Pluggy. O pedido ao conector pode ser
+  // recusado (1 por hora por item); nesse caso a leitura segue com o que já existe
+  // e a tela mostra o motivo.
   router.post(
     '/api/conciliacao/sincronizar',
     asyncHandler(async (req, res) => {
       const userId = req.session.user.id;
       const resultado = await sincronizar(userId, repo);
       if (resultado.erro) return res.status(400).json({ success: false, error: resultado.erro });
-      return res.json({ success: true, fatura: resultado.faturaTotal, vencimento: resultado.faturaVencimento, cartao: resultado.cartaoLabel });
+      return res.json({
+        success: true,
+        fatura: resultado.faturaTotal,
+        vencimento: resultado.faturaVencimento,
+        cartao: resultado.cartaoLabel,
+        conector: resultado.conector,
+        conectorMotivo: resultado.conectorMotivo,
+      });
     })
   );
 

@@ -25,7 +25,11 @@ function formatarDataCurta(valor) {
   if (!valor) return '';
   const iso = String(valor).slice(0, 10);
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return m ? `${m[3]}/${m[2]}` : iso;
+  if (m) return `${m[3]}/${m[2]}`;
+  // A API já manda dd/MM/yyyy nas listas prontas: recortar o ano aqui evita
+  // pílula com data completa no meio de uma linha curta.
+  const br = iso.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return br ? `${br[1]}/${br[2]}` : iso;
 }
 
 const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -261,26 +265,69 @@ function render(dados) {
       } + ${brl(centavosResidual)} de centavos de parcela`
     : '';
 
-  // ---------- Topo: três números que fecham uma conta -----------------------
-  // Sem nota embaixo: ele pediu para tirar os textos ("6% do ciclo", "63 lançamentos").
-  // E "Você lançou" virou "Total lançado": o valor inclui rateio entre Mãe, Casa, Vô,
-  // então não é só o que ele gastou.
+  // ---------- Resumo: a conta que mostra se a fatura bate --------------------
+  // Card pedido de volta: o que entrou na fatura + o que ainda vai cair - o que o
+  // banco cobrou e não foi lançado = esperado no app, contra o lançado de fato. O
+  // veredito (residual) sai em verde quando fecha e vermelho quando não fecha.
   const totalFaltaAparecer = Number(t.app.previsto || 0) + Number(t.app.sobrando || 0);
+  const estornosApp = Number(t.app.estornos || 0);
+  // Fatura publicada já fechou e o cache é o ciclo novo: o rótulo muda para não
+  // chamar de "fatura" um ciclo que ainda está enchendo.
+  const emCicloAberto = Boolean(dados.fatura && dados.fatura.cicloAberto);
 
-  const tiles = `<div class="conciliacao-tiles">
-      <div class="conciliacao-tile" title="O cartão já cobrou ${t.banco.quantidade} compras neste ciclo">
-        <div class="conciliacao-tile-rotulo">Já apareceu na fatura</div>
-        <div class="conciliacao-tile-valor">${brl(t.banco.total)}</div>
+  const resumoConta = [
+    linha({
+      descricao: 'Entrou na fatura',
+      valor: brl(t.banco.total),
+      dica: `${t.banco.quantidade} ${t.banco.quantidade === 1 ? 'cobrança' : 'cobranças'} do banco neste ciclo`,
+    }),
+    linha({
+      descricao: 'Falta cobrar no ciclo',
+      valor: `+ ${brl(totalFaltaAparecer)}`,
+      valorCor: 'var(--text-secondary)',
+      dica: 'Lançamentos seus que o banco ainda não mostrou',
+    }),
+    faltando
+      ? linha({
+          descricao: 'Cobrado, falta lançar',
+          valor: `- ${brl(t.banco.faltando)}`,
+          valorCor: 'var(--red)',
+          dica: 'O banco cobrou e não existe lançamento seu',
+        })
+      : '',
+    estornosApp
+      ? linha({
+          descricao: 'Estornos no app',
+          valor: `- ${brl(Math.abs(estornosApp))}`,
+          valorCor: 'var(--text-secondary)',
+          dica: 'Créditos lançados no app que abatem o total',
+        })
+      : '',
+    linha({
+      descricao: 'Esperado no app',
+      valor: brl(t.esperadoNoApp),
+      valorCor: 'var(--text-secondary)',
+      dica: 'Entrou na fatura + falta cobrar (e estornos)',
+    }),
+    linha({ descricao: 'Lançado no app', valor: brl(t.app.total) }),
+    linha({
+      descricao: rotuloResidual,
+      valor: brl(t.residual),
+      valorCor: corResidual,
+      destaque: true,
+      dica: dicaResidual,
+    }),
+  ]
+    .filter(Boolean)
+    .join('');
+
+  const resumo = `<section class="conciliacao-resumo">
+      <div class="conciliacao-col-cab">
+        <span>${emCicloAberto ? 'Cobrado no ciclo até agora' : 'Entrou na fatura'}</span>
+        <span class="conciliacao-total">${brl(t.banco.total)}</span>
       </div>
-      <div class="conciliacao-tile" title="Lançamentos seus que o banco ainda não mostrou">
-        <div class="conciliacao-tile-rotulo">Ainda não apareceu</div>
-        <div class="conciliacao-tile-valor">${brl(totalFaltaAparecer)}</div>
-      </div>
-      <div class="conciliacao-tile" title="Total lançado no mês, somando você e o rateio das outras pessoas">
-        <div class="conciliacao-tile-rotulo">Total lançado</div>
-        <div class="conciliacao-tile-valor">${brl(t.app.total)}</div>
-      </div>
-    </div>`;
+      <div class="conciliacao-fechamento">${resumoConta}</div>
+    </section>`;
 
   // Compras da fatura que caem fora do mês comparado: sem isso o usuário procura
   // em vão uma compra de 25/10 numa lista de competência de novembro.
@@ -517,7 +564,7 @@ function render(dados) {
       .join(''),
   });
 
-  const html = `${tiles}${rodape}<div class="conciliacao-grid">${colForaDoApp}${colFaltaAparecer}${colRateios}${colEstornos}</div>`;
+  const html = `${resumo}${rodape}<div class="conciliacao-grid">${colForaDoApp}${colFaltaAparecer}${colRateios}${colEstornos}</div>`;
 
   corpo.innerHTML = html;
   window.__conciliacaoCasados = casadosComId.map((c) => c.app.id);
@@ -554,7 +601,7 @@ export function abrirModalConciliacao() {
   carregarConciliacao();
 }
 
-export async function carregarConciliacao() {
+export async function carregarConciliacao(avisoConector) {
   const corpo = document.getElementById('conciliacaoCorpo');
   if (!corpo) return;
   if (!window.__conciliacaoCarregada) {
@@ -567,12 +614,26 @@ export async function carregarConciliacao() {
     const res = await fetch('/api/conciliacao/cartao');
     const dados = await res.json();
     render(dados);
+    // Pedido de atualização recusado pela Pluggy: aparece no topo, não só no console.
+    if (avisoConector) corpo.insertBefore(pAviso(avisoConector), corpo.firstChild);
   } catch (err) {
     corpo.innerHTML = `<p style="color: var(--red);">Falha ao carregar a conciliação: ${escapeHTML(err.message)}</p>`;
   }
 }
 
 export async function sincronizarBanco() {
+  return sincronizarPluggy('conciliacao');
+}
+
+// Mesmo POST, mas volta para o extrato do banco em vez do diff.
+export async function sincronizarFaturaBanco() {
+  return sincronizarPluggy('fatura');
+}
+
+// O POST agora também pede atualização ao conector. A Pluggy aceita um pedido por
+// hora por item; quando recusa, o servidor manda o motivo e a tela mostra o aviso
+// em vez de esconder - senão o botão parece não ter feito nada.
+async function sincronizarPluggy(destino) {
   const corpo = document.getElementById('conciliacaoCorpo');
   if (corpo) corpo.innerHTML = '<p style="color: var(--text-secondary);">Sincronizando com o banco…</p>';
   try {
@@ -583,10 +644,117 @@ export async function sincronizarBanco() {
     });
     const dados = await res.json();
     if (!res.ok || dados.success === false) throw new Error(dados.error || 'falha na sincronização');
-    await carregarConciliacao();
+    const aviso = dados.conectorMotivo || null;
+    if (destino === 'fatura') await abrirFaturaBanco(aviso);
+    else await carregarConciliacao(aviso);
   } catch (err) {
     if (corpo) corpo.innerHTML = `<p style="color: var(--red);">${escapeHTML(err.message)}</p>`;
   }
+}
+
+// ---------- Fatura do banco: extrato corrido ---------------------------------
+// Mostra a fatura como a Pluggy a tem, do jeito que aparece no app do banco:
+// data, descrição e valor, sem classificação de par. O diff (casado, rateio, sem
+// par) é assunto do modal principal; aqui é só o extrato.
+// Usa o MESMO cache do diff: a rota só chama a Pluggy quando o cache passou de 12h.
+function botaoVoltar() {
+  return `<div class="conciliacao-fatura-banco-acoes">
+      <button class="btn-secondary" style="font-size: 0.75rem; padding: 4px 10px;" onclick="voltarParaConciliacao()">Voltar para a conciliação</button>
+    </div>`;
+}
+
+function pAviso(texto) {
+  const el = document.createElement('p');
+  el.className = 'conciliacao-fatura-banco-aviso';
+  el.textContent = texto;
+  return el;
+}
+
+// Selo do pareamento: é o que responde "essa compra o banco mostrou e eu lancei?"
+const SELO_NO_APP = {
+  casado: { texto: 'casado', cor: 'verde' },
+  rateio: { texto: 'rateio', cor: 'verde' },
+  divergente: { texto: 'valor diferente', cor: 'vermelho' },
+  sem_par: { texto: 'não lancei', cor: 'vermelho' },
+};
+
+function renderFaturaBanco(dados) {
+  const corpo = document.getElementById('conciliacaoCorpo');
+  if (!corpo) return;
+
+  if (dados.configurado === false) {
+    corpo.innerHTML = `<p style="color: var(--text-secondary);">Pluggy não configurada no servidor.</p>${botaoVoltar()}`;
+    return;
+  }
+  if (dados.erro) {
+    corpo.innerHTML = `<p style="color: var(--red);">${escapeHTML(dados.erro)}</p>${botaoVoltar()}`;
+    return;
+  }
+
+  const f = dados.fatura || {};
+  const r = dados.resumo || {};
+  const linhas = dados.linhas || [];
+  const quando = dados.atualizadoEm ? formatarDataHora(dados.atualizadoEm) : '-';
+  const faixa = f.de && f.ate ? ` · compras de ${formatarDataCurta(f.de)} a ${formatarDataCurta(f.ate)}` : '';
+  const semParTexto = r.semPar
+    ? ` · <span style="color: var(--red)">${r.semPar} sem par no app (${brl(r.valorSemPar)})</span>`
+    : ' · tudo com par no app';
+
+  const topo = `<div class="conciliacao-fatura-banco-topo">
+      <div>
+        <b>Fatura do banco</b>
+        <div class="conciliacao-fatura-banco-nota">
+          ${linhas.length} ${linhas.length === 1 ? 'compra' : 'compras'} · ${brl(f.total)}${faixa}${semParTexto} · sincronizada em ${quando}
+        </div>
+      </div>
+      <button class="btn-secondary" style="font-size: 0.75rem; padding: 4px 10px; white-space: nowrap;" onclick="sincronizarFaturaBanco()">
+        Sincronizar banco
+      </button>
+    </div>`;
+
+  const extrato = linhas.length
+    ? linhas
+        .map((l) => {
+          const selo = SELO_NO_APP[l.noApp] || SELO_NO_APP.sem_par;
+          const partes = l.partes || [];
+          const doApp = l.noApp === 'rateio'
+            ? partes.map((p) => `${p.descricao} ${brl(p.valor)}`).join(' + ')
+            : l.app
+              ? `${l.app.descricao} ${brl(l.app.valor)}`
+              : '';
+          return linha({
+            descricao: l.descricao,
+            selos: [pill(formatarDataCurta(l.data), 'cinza'), pill(selo.texto, selo.cor)],
+            valor: brl(l.valor),
+            valorCor: l.noApp === 'sem_par' ? 'var(--red)' : '',
+            sub: doApp ? `<span class="conciliacao-sub-item">no app: ${escapeHTML(doApp)}</span>` : '',
+          });
+        })
+        .join('')
+    : `<p class="conciliacao-vazio">O conector não devolveu nenhuma compra para o ciclo aberto. Use "Sincronizar banco" e tente de novo depois.</p>`;
+
+  corpo.innerHTML = `${topo}<div class="conciliacao-corpo-lista">${extrato}</div>${botaoVoltar()}`;
+  window.__conciliacaoCarregada = true;
+}
+
+export async function abrirFaturaBanco(avisoExtra) {
+  const corpo = document.getElementById('conciliacaoCorpo');
+  if (corpo) corpo.innerHTML = `<p style="color: var(--text-secondary);">Carregando a fatura do banco…</p>`;
+  try {
+    const res = await fetch('/api/conciliacao/fatura-banco');
+    const dados = await res.json();
+    renderFaturaBanco(dados);
+    const aviso = avisoExtra || dados.aviso;
+    if (aviso && corpo) corpo.insertBefore(pAviso(aviso), corpo.firstChild);
+  } catch (err) {
+    if (corpo) {
+      corpo.innerHTML = `<p style="color: var(--red);">Falha ao carregar a fatura do banco: ${escapeHTML(err.message)}</p>${botaoVoltar()}`;
+    }
+  }
+}
+
+export function voltarParaConciliacao() {
+  carregarConciliacao();
 }
 
 export async function confirmarCasados() {
@@ -608,6 +776,9 @@ export async function confirmarCasados() {
 window.sincronizarBanco = sincronizarBanco;
 window.confirmarCasados = confirmarCasados;
 window.abrirModalConciliacao = abrirModalConciliacao;
+window.abrirFaturaBanco = abrirFaturaBanco;
+window.sincronizarFaturaBanco = sincronizarFaturaBanco;
+window.voltarParaConciliacao = voltarParaConciliacao;
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', carregarConciliacao);

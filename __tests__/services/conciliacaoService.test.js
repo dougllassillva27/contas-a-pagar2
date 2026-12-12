@@ -505,6 +505,49 @@ describe('conciliar — valor aproximado sem âncora', () => {
     expect(r.faltandoApp).toHaveLength(0);
   });
 
+  test('valor cheio da fatura não rouba a cobrança do rateio', () => {
+    // caso real (11/12/2026): a fatura cobra PICPAY 146,47 e ele lançou o IPTV
+    // dividido em 4 partes. Um AIRBNB de 146,67 é o "único candidato" na tolerância
+    // e levava a cobrança: o rateio não fechava e as 4 partes apareciam em
+    // "falta aparecer na fatura" como se o banco não as tivesse cobrado.
+    const r = conciliar({
+      transacoes: [banco('PICPAY*DOUGLAS OLIVE', 146.47, { date: '2026-12-07' })],
+      lancamentos: [
+        app('07/12 PICPAY.DOUGLAS (IPTV mensal, 2 partes)', 58.6, { dono: 'Vô', venc: '2026-12-07' }),
+        app('07/12 PICPAY.DOUGLAS (IPTV mensal, 1 parte)', 29.29, { dono: 'Casa', venc: '2026-12-07' }),
+        app('07/12 PICPAY.DOUGLAS (IPTV mensal, 1 parte)', 29.29, { dono: 'Mãe', venc: '2026-12-07' }),
+        app('07/12 PICPAY.DOUGLAS (IPTV mensal, 1 parte)', 29.29, { dono: 'Sogra', venc: '2026-12-07' }),
+        app('09/10 AIRBNB (Airbnb Gramado)', 146.67, { dono: 'Morr', venc: '2026-12-10' }),
+      ],
+    });
+
+    expect(r.rateios).toHaveLength(1);
+    expect(r.rateios[0].apps).toHaveLength(4);
+    expect(r.casados).toHaveLength(0);
+    expect(r.faltandoApp).toHaveLength(0);
+    expect(r.sobrandoApp).toHaveLength(1);
+    expect(r.sobrandoApp[0].descricao).toContain('AIRBNB');
+  });
+
+  test('duas metades no app casam com o valor cheio, não com um terceiro parecido', () => {
+    // caso real: MERCADO 39,90 = 2x 19,95 (carregador rateado com a casa); o par
+    // frouxo pegava um Nescafé de 39,79 e as duas metades sobravam.
+    const r = conciliar({
+      transacoes: [banco('MERCADO*MERCADOLIVRE', 39.9, { date: '2026-12-02' })],
+      lancamentos: [
+        app('02/12 MERCADO.MERCADO (carregador bateria)', 19.95, { venc: '2026-12-10' }),
+        app('02/12 MERCADO.MERCADO (carregador bateria)', 19.95, { dono: 'Casa', venc: '2026-12-10' }),
+        app('06/11 Nescafe Dolce (DolceGusto)', 39.79, { dono: 'Mãe', venc: '2026-12-06' }),
+      ],
+    });
+
+    expect(r.rateios).toHaveLength(1);
+    expect(r.rateios[0].apps).toHaveLength(2);
+    expect(r.casados).toHaveLength(0);
+    expect(r.sobrandoApp).toHaveLength(1);
+    expect(r.sobrandoApp[0].descricao).toContain('Nescafe');
+  });
+
   test('aproximado com âncora de descrição continua casando', () => {
     const r = conciliar({
       transacoes: [banco('PETZ DIGITAL', 293.88)],
