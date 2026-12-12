@@ -213,14 +213,14 @@ function render(dados) {
       residual.classList.add('vermelho');
       residual.style.color = 'var(--red)';
     } else if (Math.abs(sobra) < 0.5) {
-      residual.textContent = 'conferido';
+      residual.textContent = 'Conferido';
       residual.title = `Nada cobrado sem lançamento. ${
         previstosQtd ? `${previstosQtd} lançamentos ainda vão cair no banco · ` : ''
       }diferença de centavos: ${brl(sobra)}`;
       residual.classList.add('verde');
       residual.style.color = 'var(--green)';
     } else {
-      residual.textContent = `diferença ${brl(sobra)}`;
+      residual.textContent = `Diferença ${brl(sobra)}`;
       residual.title = 'Nenhuma cobrança sem par, mas a soma do app não fecha com a fatura';
       residual.classList.add('laranja');
       residual.style.color = 'var(--orange)';
@@ -395,7 +395,7 @@ function render(dados) {
           pill(x.data, 'cinza'),
           // Compra no exterior: mostra a moeda original para explicar a diferença
           x.moedaOriginal ? pill(moedaEstrangeira(x.moedaOriginal), 'cinza') : '',
-          pill(x.app.dono || 'eu', 'verde'),
+          pill(x.app.dono || 'Eu', 'verde'),
         ],
         valor: `${x.diferenca > 0 ? '+' : ''}${brl(x.diferenca)}`,
         valorCor: 'var(--blue)',
@@ -448,11 +448,11 @@ function render(dados) {
   const rotuloIdade = (chave) => {
     const d = diasDesde(chave);
     if (d == null) return '';
-    if (d === 0) return 'hoje';
-    if (d === 1) return 'ontem';
-    if (d === -1) return 'amanhã';
-    if (d > 1) return `há ${d} dias`;
-    return `em ${Math.abs(d)} dias`;
+    if (d === 0) return 'Hoje';
+    if (d === 1) return 'Ontem';
+    if (d === -1) return 'Amanhã';
+    if (d > 1) return `Há ${d} dias`;
+    return `Em ${Math.abs(d)} dias`;
   };
 
   // Ordem: primeiro o que já era para estar na fatura (hoje, ontem, há 2 dias...),
@@ -468,7 +468,7 @@ function render(dados) {
     for (const x of listaEsperando
       .slice()
       .sort((a, b) => posicaoNaOrdem(a) - posicaoNaOrdem(b) || chaveData(b.venc) - chaveData(a.venc))) {
-      const dia = String(x.venc || '').slice(0, 5) || 'sem data';
+      const dia = String(x.venc || '').slice(0, 5) || 'Sem data';
       if (!grupos.has(dia)) grupos.set(dia, []);
       grupos.get(dia).push(x);
     }
@@ -486,7 +486,7 @@ function render(dados) {
                 descricao: x.descricao,
                 // todas as linhas aqui são compra única: a pílula "sem parcela" seria
                 // repetida em cada uma, então só o dono aparece
-                selos: [pill(x.dono || 'eu', 'verde')],
+                selos: [pill(x.dono || 'Eu', 'verde')],
                 valor: brl(x.valor),
                 valorCor: 'var(--text-secondary)',
               })
@@ -527,7 +527,7 @@ function render(dados) {
         const partes = x.partes
           .map(
             (p) =>
-              `<span class="conciliacao-parte">${pill(p.dono || 'eu', 'verde')}<span class="conciliacao-parte-valor">${brl(
+              `<span class="conciliacao-parte">${pill(p.dono || 'Eu', 'verde')}<span class="conciliacao-parte-valor">${brl(
                 p.valor
               )}</span></span>`
           )
@@ -555,7 +555,7 @@ function render(dados) {
           descricao: x.descricao,
           selos: [
             pill(x.data || x.venc, 'cinza'),
-            pill(x.dono || (x.origem === 'banco' ? 'sem dono' : 'eu'), 'verde'),
+            pill(x.dono || (x.origem === 'banco' ? 'Sem dono' : 'Eu'), 'verde'),
           ],
           valor: brl(x.valor),
           valorCor: 'var(--text-secondary)',
@@ -643,7 +643,7 @@ async function sincronizarPluggy(destino) {
       body: '{}',
     });
     const dados = await res.json();
-    if (!res.ok || dados.success === false) throw new Error(dados.error || 'falha na sincronização');
+    if (!res.ok || dados.success === false) throw new Error(dados.error || 'Falha na sincronização');
     const aviso = dados.conectorMotivo || null;
     if (destino === 'fatura') await abrirFaturaBanco(aviso);
     else await carregarConciliacao(aviso);
@@ -672,10 +672,10 @@ function pAviso(texto) {
 
 // Selo do pareamento: é o que responde "essa compra o banco mostrou e eu lancei?"
 const SELO_NO_APP = {
-  casado: { texto: 'casado', cor: 'verde' },
-  rateio: { texto: 'rateio', cor: 'verde' },
-  divergente: { texto: 'valor diferente', cor: 'vermelho' },
-  sem_par: { texto: 'não lancei', cor: 'vermelho' },
+  casado: { texto: 'Casado', cor: 'verde' },
+  rateio: { texto: 'Rateio', cor: 'verde' },
+  divergente: { texto: 'Valor diferente', cor: 'vermelho' },
+  sem_par: { texto: 'Não lancei', cor: 'vermelho' },
 };
 
 function renderFaturaBanco(dados) {
@@ -766,7 +766,7 @@ export async function confirmarCasados() {
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
       body: JSON.stringify({ ids, conferido: true }),
     });
-    if (!res.ok) throw new Error('não foi possível confirmar');
+    if (!res.ok) throw new Error('Não foi possível confirmar');
     await carregarConciliacao();
   } catch (err) {
     console.error('[conciliacao] confirmar:', err);

@@ -64,8 +64,8 @@ function renderTabela() {
     .map((r) => {
       const rateio =
         r.participantes && r.participantes.length > 1
-          ? r.participantes.map((p) => pill(`${p.dono || 'eu'} ${brl(p.valor)}`, 'cinza')).join(' ')
-          : pill(r.participantes?.[0]?.dono || 'eu', 'verde');
+          ? r.participantes.map((p) => pill(`${p.dono || 'Eu'} ${brl(p.valor)}`, 'cinza')).join(' ')
+          : pill(r.participantes?.[0]?.dono || 'Eu', 'verde');
 
       return `<tr style="${r.ativo ? '' : 'opacity:.55'}">
           <td style="text-align:left">${escapeHTML(r.descricao)}</td>
@@ -108,7 +108,7 @@ function renderForm() {
         <input type="text" inputmode="decimal" id="recValor" value="${r ? String(r.valorTotal).replace('.', ',') : ''}" placeholder="0,00">
       </label>
       <label>Dia da cobrança
-        <input type="number" id="recDia" min="1" max="28" value="${r?.diaCobranca || ''}" placeholder="dia">
+        <input type="number" id="recDia" min="1" max="28" value="${r?.diaCobranca || ''}" placeholder="Dia">
       </label>
     </div>
 
@@ -233,7 +233,7 @@ export async function salvarRecorrenciaForm() {
       body: JSON.stringify(corpo),
     });
     const dados = await res.json();
-    if (!res.ok || dados.success === false) throw new Error(dados.error || 'falha ao salvar');
+    if (!res.ok || dados.success === false) throw new Error(dados.error || 'Falha ao salvar');
     aviso(editandoId ? 'Recorrência atualizada.' : 'Recorrência criada.');
     cancelarFormRecorrencia();
     await carregar();
@@ -249,7 +249,7 @@ export async function toggleRecorrencia(id, ativo) {
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
       body: JSON.stringify({ ativo: Boolean(ativo) }),
     });
-    if (!res.ok) throw new Error('não foi possível alterar');
+    if (!res.ok) throw new Error('Não foi possível alterar');
     aviso(ativo ? 'Reativada.' : 'Desativada - para de contar como prevista.');
     await carregar();
   } catch (err) {
@@ -267,7 +267,7 @@ export async function gerarLancamentosMes() {
       body: JSON.stringify({ month, year }),
     });
     const dados = await res.json();
-    if (!res.ok || dados.success === false) throw new Error(dados.error || 'falha ao gerar');
+    if (!res.ok || dados.success === false) throw new Error(dados.error || 'Falha ao gerar');
     const partes = [];
     if (dados.criados) partes.push(`${dados.criados} criado(s)`);
     if (dados.vinculados) partes.push(`${dados.vinculados} vinculado(s) ao que já existia`);

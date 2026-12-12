@@ -145,7 +145,7 @@ function linha(item, donos) {
         <div class="entrada-valor-bloco">
           ${
             semValor
-              ? `<input class="entrada-valor-input" type="text" inputmode="decimal" placeholder="valor" aria-label="Valor da compra">`
+              ? `<input class="entrada-valor-input" type="text" inputmode="decimal" placeholder="Valor" aria-label="Valor da compra">`
               : `<span class="entrada-valor">${brl(valor)}</span>`
           }
           <span class="entrada-parcela" hidden></span>
@@ -242,7 +242,7 @@ async function carregar() {
     const url = modoIgnoradas ? '/api/compras-capturadas?status=ignorada' : '/api/compras-capturadas';
     const resposta = await fetch(url, { headers: { accept: 'application/json' } });
     const dados = await resposta.json();
-    if (!resposta.ok || !dados.success) throw new Error(dados.mensagem || 'falha ao carregar');
+    if (!resposta.ok || !dados.success) throw new Error(dados.mensagem || 'Falha ao carregar');
     render(dados);
     return dados;
   } catch (err) {
@@ -284,7 +284,7 @@ async function postar(id, acao, corpo, tentativa = 1) {
     if (token) return postar(id, acao, corpo, 2);
   }
 
-  if (!resposta.ok || !dados.success) throw new Error(dados.mensagem || dados.error || 'falha ao confirmar');
+  if (!resposta.ok || !dados.success) throw new Error(dados.mensagem || dados.error || 'Falha ao confirmar');
   return dados;
 }
 
@@ -391,7 +391,7 @@ function pedirIgnorar(div) {
     executar();
     return;
   }
-  const nome = div.querySelector('.entrada-desc')?.textContent?.trim() || 'esta compra';
+  const nome = div.querySelector('.entrada-desc')?.textContent?.trim() || 'Esta compra';
   const valor = div.querySelector('.entrada-valor')?.textContent?.trim() || '';
   abrir({
     titulo: 'Ignorar compra',
@@ -408,7 +408,7 @@ function renumerar() {
   const restantes = document.querySelectorAll('#entradaCorpo .entrada-linha').length;
   atualizarBadge(restantes);
   const alvo = document.getElementById('entradaSaude');
-  if (alvo && restantes === 0) alvo.textContent = 'nada para classificar';
+  if (alvo && restantes === 0) alvo.textContent = 'Nada para classificar';
   else if (alvo) alvo.textContent = `${restantes} para classificar`;
 }
 
