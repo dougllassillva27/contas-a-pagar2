@@ -38,6 +38,10 @@ jest.mock('../../src/repositories/LancamentoRepository', () => ({
   }),
 }));
 
+jest.mock('../../src/repositories/RecorrenciaRepository', () => ({
+  listarRecorrencias: jest.fn().mockResolvedValue([]),
+}));
+
 const capturas = require('../../src/repositories/ComprasCapturadasRepository');
 const lancamentos = require('../../src/repositories/LancamentoRepository');
 const notificacaoRoutes = require('../../src/routes/notificacaoRoutes');

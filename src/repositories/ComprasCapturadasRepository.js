@@ -19,6 +19,7 @@ const STATUS = {
   CONFIRMADA: 'confirmada',
   IGNORADA: 'ignorada',
   DUPLICADA: 'duplicada',
+  RECORRENTE: 'recorrente',
 };
 
 const STATUS_ABERTOS = [STATUS.PENDENTE, STATUS.SEM_VALOR];
@@ -83,9 +84,11 @@ async function listar(usuarioId, { status, limite = 200 } = {}) {
   const statusPedido = status || STATUS_ABERTOS;
   const lista = Array.isArray(statusPedido) ? statusPedido : [statusPedido];
   const resultado = await db.query(
-    `SELECT * FROM compras_capturadas
-      WHERE usuario_id = $1 AND status = ANY($2::text[])
-      ORDER BY ocorrida_em DESC NULLS LAST, id DESC
+    `SELECT c.*, l.Descricao AS lancamento_descricao, l.Valor::float AS lancamento_valor
+       FROM compras_capturadas c
+       LEFT JOIN Lancamentos l ON l.Id = c.lancamento_id AND l.UsuarioId = c.usuario_id
+      WHERE c.usuario_id = $1 AND c.status = ANY($2::text[])
+      ORDER BY c.ocorrida_em DESC NULLS LAST, c.id DESC
       LIMIT $3`,
     [usuarioId, lista, Math.min(Number(limite) || 200, 500)]
   );
@@ -93,18 +96,50 @@ async function listar(usuarioId, { status, limite = 200 } = {}) {
 }
 
 /**
- * Devolve a compra ignorada para a fila. Só a ignorada volta: confirmada não
- * desfaz (o lançamento já existe) e duplicada é aviso repetido do banco.
+ * Devolve a compra ignorada ou já lançada como recorrência para a fila.
+ * Confirmada não desfaz (o lançamento já existe por ação do usuário) e duplicada
+ * é aviso repetido do banco.
  */
 async function restaurar(usuarioId, id) {
   const resultado = await db.query(
     `UPDATE compras_capturadas
-        SET status = $3, confirmado_em = NULL
-      WHERE id = $1 AND usuario_id = $2 AND status = $4
+        SET status = $3, confirmado_em = NULL, lancamento_id = NULL
+      WHERE id = $1 AND usuario_id = $2 AND status = ANY($4::text[])
       RETURNING id, status, estabelecimento, valor`,
-    [id, usuarioId, STATUS.PENDENTE, STATUS.IGNORADA]
+    [id, usuarioId, STATUS.PENDENTE, [STATUS.IGNORADA, STATUS.RECORRENTE]]
   );
   return resultado.rows[0] || null;
+}
+
+/**
+ * Fecha a captura como recorrência já lançada. Guardas:
+ *   - só sai de status aberto (duplo toque não reclassifica);
+ *   - o lançamento apontado não pode já estar em outra captura `recorrente`
+ *     (consumo 1:1: duas capturas não escondem contra o mesmo lançamento).
+ */
+async function marcarRecorrente(usuarioId, id, lancamentoId) {
+  const resultado = await db.query(
+    `UPDATE compras_capturadas c
+        SET status = $3, lancamento_id = $4, confirmado_em = NOW()
+      WHERE c.id = $1 AND c.usuario_id = $2 AND c.status = ANY($5::text[])
+        AND ($4::int IS NULL OR NOT EXISTS (
+          SELECT 1 FROM compras_capturadas o
+           WHERE o.usuario_id = $2 AND o.status = $3 AND o.lancamento_id = $4 AND o.id <> c.id
+        ))
+      RETURNING c.id, c.status, c.lancamento_id`,
+    [id, usuarioId, STATUS.RECORRENTE, lancamentoId, STATUS_ABERTOS]
+  );
+  return resultado.rows[0] || null;
+}
+
+/** Lançamentos já usados por capturas `recorrente` (para o consumo 1:1). */
+async function listarLancamentosConsumidos(usuarioId) {
+  const resultado = await db.query(
+    `SELECT DISTINCT lancamento_id FROM compras_capturadas
+      WHERE usuario_id = $1 AND status = $2 AND lancamento_id IS NOT NULL`,
+    [usuarioId, STATUS.RECORRENTE]
+  );
+  return resultado.rows.map((r) => Number(r.lancamento_id)).filter(Number.isFinite);
 }
 
 /**
@@ -278,7 +313,7 @@ async function buscarDuplicadaRecente(usuarioId, { valor, ocorridaEm, estabeleci
         AND status = ANY($5::text[])
       ORDER BY id
       LIMIT 1`,
-    [usuarioId, valor, ocorridaEm, estabelecimento || '', STATUS_ABERTOS]
+    [usuarioId, valor, ocorridaEm, estabelecimento || '', [...STATUS_ABERTOS, STATUS.RECORRENTE]]
   );
   return resultado.rows[0] || null;
 }
@@ -353,6 +388,8 @@ module.exports = {
   reverterParaPendente,
   marcarConfirmada,
   marcarIgnorada,
+  marcarRecorrente,
+  listarLancamentosConsumidos,
   restaurar,
   marcarDuplicada,
   buscarEquivalenteParaVinculo,

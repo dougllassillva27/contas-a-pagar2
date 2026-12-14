@@ -22,6 +22,10 @@ jest.mock('../../src/repositories/LancamentoRepository', () => ({
   addLancamentosComId: jest.fn().mockResolvedValue([1001, 1002]),
 }));
 
+jest.mock('../../src/repositories/RecorrenciaRepository', () => ({
+  listarRecorrencias: jest.fn().mockResolvedValue([]),
+}));
+
 const capturas = require('../../src/repositories/ComprasCapturadasRepository');
 const lancamentos = require('../../src/repositories/LancamentoRepository');
 const { confirmar, dividirValor, ErroCaptura } = require('../../src/services/comprasCapturadasService');

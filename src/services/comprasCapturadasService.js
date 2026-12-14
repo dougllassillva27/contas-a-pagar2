@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const capturas = require('../repositories/ComprasCapturadasRepository');
 const lancamentos = require('../repositories/LancamentoRepository');
 const notificacao = require('./notificacaoService');
+const recorrente = require('./capturaRecorrenteService');
 const { TIPO, STATUS } = require('../constants');
 
 class ErroCaptura extends Error {
@@ -91,11 +92,19 @@ async function registrar(usuarioId, corpo = {}) {
     erroParse: lido.erro,
   });
 
+  // Captura que já é recorrência lançada sai da fila na entrada (sem toque do
+  // usuário). Erro ou "sem par" deixa como pendente, o fluxo de sempre.
+  let statusFinal = linha?.status || null;
+  if (criado && linha) {
+    const classificada = await recorrente.classificarCaptura(usuarioId, linha);
+    if (classificada) statusFinal = capturas.STATUS.RECORRENTE;
+  }
+
   return {
     aceito: true,
     criado,
     id: linha?.id || null,
-    status: linha?.status || null,
+    status: statusFinal,
     sem_id: !origemIdBruto,
     valor: lido.valor,
     estabelecimento: lido.estabelecimento,
@@ -347,10 +356,10 @@ async function ignorar(usuarioId, id) {
   return { id: linha.id, status: linha.status };
 }
 
-/** Volta uma compra ignorada para a fila (o "recuperar" da tela). */
+/** Volta uma compra ignorada ou já lançada como recorrência para a fila. */
 async function restaurar(usuarioId, id) {
   const linha = await capturas.restaurar(usuarioId, id);
-  if (!linha) throw new ErroCaptura('só compra ignorada volta para a fila', 'nao_ignorada', 409);
+  if (!linha) throw new ErroCaptura('só compra ignorada ou recorrente volta para a fila', 'nao_ignorada', 409);
   return { id: linha.id, status: linha.status };
 }
 

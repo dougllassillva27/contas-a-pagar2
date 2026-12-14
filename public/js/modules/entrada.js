@@ -13,8 +13,8 @@
 
 import { escapeHTML } from './shared.js?v=198e2b84';
 
-// Modo da tela: fila de pendentes (padrão) ou lista de ignoradas para recuperar.
-let modoIgnoradas = false;
+// Modo da tela: fila de pendentes (padrão), ignoradas ou já lançadas como recorrência.
+let modo = 'pendentes';
 
 const brl = (n) =>
   'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -163,7 +163,36 @@ function linha(item, donos) {
 }
 
 function vazio() {
-  return `<div class="entrada-vazio">Nada para classificar. Toda compra capturada já virou lançamento.</div>`;
+  return `<div class="entrada-vazio">Nada para classificar. Nenhuma compra esperando.</div>`;
+}
+
+function linhaRecorrente(item) {
+  const valor = item.valor == null ? null : Number(item.valor);
+  const titulo = item.estabelecimento || item.titulo || 'Compra no cartão';
+  const final = item.cartao_final ? ` · final ${escapeHTML(item.cartao_final)}` : '';
+  const lancDesc = item.lancamento_descricao ? String(item.lancamento_descricao) : '';
+  const lancValor = item.lancamento_valor == null ? null : Number(item.lancamento_valor);
+  const lancamento =
+    lancDesc || lancValor != null
+      ? `Já lançada como: ${lancDesc || 'lançamento recorrente'}${lancValor != null ? ` · ${brl(lancValor)}` : ''}`
+      : 'Já lançada como recorrência do mês';
+  return `<div class="entrada-linha entrada-linha-recorrente" data-id="${item.id}">
+      <div class="entrada-esq">
+        <span class="entrada-desc">${escapeHTML(titulo)}</span>
+        <span class="entrada-sub">${escapeHTML(maiuscula(dataHora(item.ocorrida_em || item.criado_em)))}${final}</span>
+        <span class="entrada-sub entrada-recorrente-em">${escapeHTML(lancamento)}</span>
+      </div>
+      <div class="entrada-dir">
+        <span class="entrada-valor">${valor == null ? '-' : brl(valor)}</span>
+        <div class="entrada-acoes">
+          <button type="button" class="entrada-devolver">Devolver para pendentes</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function vazioRecorrentes() {
+  return `<div class="entrada-vazio">Nenhuma compra já lançada como recorrência.</div>`;
 }
 
 function linhaIgnorada(item) {
@@ -188,17 +217,30 @@ function vazioIgnoradas() {
   return `<div class="entrada-vazio">Nenhuma compra ignorada. O que você ignorar nesta tela aparece aqui para recuperar.</div>`;
 }
 
-function atualizarBotaoIgnoradas(resumo) {
-  const botao = document.getElementById('entradaVerIgnoradas');
-  if (!botao) return;
-  const total = Number(resumo?.porStatus?.ignorada || 0);
-  if (modoIgnoradas) {
-    botao.style.display = 'inline-block';
-    botao.textContent = '← voltar para pendentes';
-    return;
+function atualizarBotoes(resumo) {
+  const botaoIgnoradas = document.getElementById('entradaVerIgnoradas');
+  const botaoRecorrentes = document.getElementById('entradaVerRecorrentes');
+  const ignoradas = Number(resumo?.porStatus?.ignorada || 0);
+  const recorrentes = Number(resumo?.porStatus?.recorrente || 0);
+
+  if (botaoIgnoradas) {
+    if (modo === 'ignoradas') {
+      botaoIgnoradas.style.display = 'inline-block';
+      botaoIgnoradas.textContent = '← voltar para pendentes';
+    } else {
+      botaoIgnoradas.style.display = ignoradas > 0 ? 'inline-block' : 'none';
+      botaoIgnoradas.textContent = `Ignoradas (${ignoradas})`;
+    }
   }
-  botao.style.display = total > 0 ? 'inline-block' : 'none';
-  botao.textContent = `ignoradas (${total})`;
+  if (botaoRecorrentes) {
+    if (modo === 'recorrentes') {
+      botaoRecorrentes.style.display = 'inline-block';
+      botaoRecorrentes.textContent = '← voltar para pendentes';
+    } else {
+      botaoRecorrentes.style.display = recorrentes > 0 ? 'inline-block' : 'none';
+      botaoRecorrentes.textContent = `Já lançadas (${recorrentes})`;
+    }
+  }
 }
 
 function render(dados) {
@@ -206,26 +248,40 @@ function render(dados) {
   if (!corpo) return;
   const itens = dados.itens || [];
   corpo.innerHTML = itens.length
-    ? itens.map((i) => (modoIgnoradas ? linhaIgnorada(i) : linha(i, dados.donos))).join('')
-    : modoIgnoradas
+    ? itens
+        .map((i) => {
+          if (modo === 'ignoradas') return linhaIgnorada(i);
+          if (modo === 'recorrentes') return linhaRecorrente(i);
+          return linha(i, dados.donos);
+        })
+        .join('')
+    : modo === 'ignoradas'
       ? vazioIgnoradas()
-      : vazio();
+      : modo === 'recorrentes'
+        ? vazioRecorrentes()
+        : vazio();
 
   const titulo = document.getElementById('entradaTitulo');
-  if (titulo) titulo.textContent = modoIgnoradas ? 'Ignoradas' : 'Pendentes';
+  if (titulo) titulo.textContent = modo === 'ignoradas' ? 'Ignoradas' : 'Pendentes';
 
-  if (modoIgnoradas) {
+  if (modo === 'ignoradas') {
     const alvo = document.getElementById('entradaSaude');
     if (alvo) {
       alvo.className = 'entrada-saude';
       alvo.textContent = `${itens.length} ignorada(s) · "Recuperar" devolve para a fila`;
+    }
+  } else if (modo === 'recorrentes') {
+    const alvo = document.getElementById('entradaSaude');
+    if (alvo) {
+      alvo.className = 'entrada-saude';
+      alvo.textContent = `${itens.length} já lançadas · estão no mês como lançamento recorrente`;
     }
   } else {
     saude(dados.resumo);
   }
 
   atualizarBadge((dados.resumo?.pendentes || 0) + (dados.resumo?.semValor || 0));
-  atualizarBotaoIgnoradas(dados.resumo);
+  atualizarBotoes(dados.resumo);
 }
 
 function atualizarBadge(total) {
@@ -239,10 +295,19 @@ async function carregar() {
   const corpo = document.getElementById('entradaCorpo');
   if (corpo) corpo.innerHTML = '<div class="entrada-vazio">carregando…</div>';
   try {
-    const url = modoIgnoradas ? '/api/compras-capturadas?status=ignorada' : '/api/compras-capturadas';
+    const url =
+      modo === 'ignoradas'
+        ? '/api/compras-capturadas?status=ignorada'
+        : modo === 'recorrentes'
+          ? '/api/compras-capturadas?status=recorrente'
+          : '/api/compras-capturadas';
     const resposta = await fetch(url, { headers: { accept: 'application/json' } });
     const dados = await resposta.json();
     if (!resposta.ok || !dados.success) throw new Error(dados.mensagem || 'Falha ao carregar');
+    if (modo === 'recorrentes' && Number(dados.resumo?.porStatus?.recorrente || 0) === 0) {
+      modo = 'pendentes';
+      return carregar();
+    }
     render(dados);
     return dados;
   } catch (err) {
@@ -417,11 +482,16 @@ function ligarEventos() {
   if (!corpo || corpo.dataset.ligado) return;
   corpo.dataset.ligado = '1';
 
-  const botaoIgnoradas = document.getElementById('entradaVerIgnoradas');
-  if (botaoIgnoradas && botaoIgnoradas.dataset.ligado !== '1') {
-    botaoIgnoradas.dataset.ligado = '1';
-    botaoIgnoradas.addEventListener('click', () => {
-      modoIgnoradas = !modoIgnoradas;
+  const botoes = [
+    ['entradaVerIgnoradas', 'ignoradas'],
+    ['entradaVerRecorrentes', 'recorrentes'],
+  ];
+  for (const [idBotao, alvoModo] of botoes) {
+    const botao = document.getElementById(idBotao);
+    if (!botao || botao.dataset.ligado === '1') continue;
+    botao.dataset.ligado = '1';
+    botao.addEventListener('click', () => {
+      modo = modo === alvoModo ? 'pendentes' : alvoModo;
       carregar();
     });
   }
@@ -431,6 +501,10 @@ function ligarEventos() {
     if (!div) return;
 
     if (evento.target.classList.contains('entrada-recuperar')) {
+      recuperarLinha(div);
+      return;
+    }
+    if (evento.target.classList.contains('entrada-devolver')) {
       recuperarLinha(div);
       return;
     }
@@ -488,7 +562,7 @@ export async function abrirModalEntrada() {
   if (!modal) return;
   abrirModal();
   modal.classList.add('active');
-  modoIgnoradas = false;
+  modo = 'pendentes';
   ligarEventos();
   await carregar();
 }

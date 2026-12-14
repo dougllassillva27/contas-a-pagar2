@@ -773,6 +773,8 @@ module.exports = {
   acharCombinacao,
   diasEntre,
   dataCompativel,
+  parcelaDe,
+  recorrenciaDoLancamento,
   LIMIAR_DESCRICAO,
   LIMIAR_ANCORA,
   TOLERANCIA_ABSOLUTA,

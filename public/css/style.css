@@ -2633,6 +2633,7 @@ a:focus {
 .entrada-lancar,
 .entrada-ignorar,
 .entrada-recuperar,
+.entrada-devolver,
 .entrada-compl,
 .entrada-dono-livre,
 .entrada-parcelas,
@@ -2678,7 +2679,13 @@ a:focus {
   font-size: 0.9rem;
 }
 
-/* Cabeçalho: alterna entre a fila de pendentes e a lista de ignoradas */
+/* Cabeçalho: alterna entre a fila de pendentes, ignoradas e já lançadas */
+.entrada-cabecalho-botoes {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+}
 .entrada-ver-ignoradas {
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: transparent;
@@ -2696,6 +2703,26 @@ a:focus {
 
 .entrada-linha-ignorada {
   opacity: 0.85;
+}
+
+.entrada-linha-recorrente {
+  opacity: 0.92;
+}
+
+.entrada-recorrente-em {
+  color: #8fb8e8;
+}
+
+.entrada-devolver {
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: var(--text-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.entrada-devolver:hover {
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
 .entrada-recuperar {
@@ -2763,6 +2790,17 @@ a:focus {
 }
 
 @media (max-width: 620px) {
+  /* Cabeçalho com dois botões: quebra em vez de espremer o texto de saúde */
+  #modalEntrada .modal-title-wrapper {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  #modalEntrada .entrada-cabecalho-botoes {
+    flex-wrap: wrap;
+  }
+  #modalEntrada .entrada-ver-ignoradas {
+    min-height: 34px;
+  }
   /* Duas linhas por item: nome + valor em cima, controles embaixo.
      Antes o mobile era flex-direction: column e aí o `flex: 1 1 240px` de
      .entrada-esq passava a valer como ALTURA (o texto tem 38px), deixando
@@ -2800,6 +2838,7 @@ a:focus {
   .entrada-acoes .entrada-lancar,
   .entrada-acoes .entrada-ignorar,
   .entrada-acoes .entrada-recuperar,
+  .entrada-acoes .entrada-devolver,
   .entrada-acoes .entrada-compl,
   .entrada-acoes .entrada-dono-livre,
   .entrada-acoes .entrada-parcelas {
