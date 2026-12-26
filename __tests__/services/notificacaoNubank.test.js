@@ -1,5 +1,5 @@
 // ==============================================================================
-// 🧪 notificacaoService — banco Nubank (filtro e parse) + filtro Santander
+// 🧪 notificacaoService - banco Nubank (filtro e parse) + filtro Santander
 // ==============================================================================
 // Os textos do Nubank aqui são SINTÉTICOS, com a estrutura relatada em fóruns e
 // reclamações públicas ("Compra de R$ X APROVADA em <loja>") até chegar a amostra

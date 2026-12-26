@@ -1,5 +1,5 @@
 // ==============================================================================
-// 🧪 pacotesNotificacao — registro banco -> pacote Android -> dono
+// 🧪 pacotesNotificacao - registro banco -> pacote Android -> dono
 // ==============================================================================
 
 jest.mock('../../src/config/db', () => ({
