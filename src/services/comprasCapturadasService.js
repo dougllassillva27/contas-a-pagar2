@@ -1,5 +1,5 @@
 // ==============================================================================
-// comprasCapturadasService — captura, confirmação e vínculo de compras
+// comprasCapturadasService - captura, confirmação e vínculo de compras
 // ==============================================================================
 // Regras que valem para os dois canais (app Android e tela do app web):
 //   1. Captura nunca vira lançamento sozinha.
@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const capturas = require('../repositories/ComprasCapturadasRepository');
 const lancamentos = require('../repositories/LancamentoRepository');
 const notificacao = require('./notificacaoService');
+const pacotes = require('./pacotesNotificacao');
 const recorrente = require('./capturaRecorrenteService');
 const { TIPO, STATUS } = require('../constants');
 
@@ -24,42 +25,49 @@ class ErroCaptura extends Error {
   }
 }
 
-/** Pacotes cujas notificações são aceitas. Validado no servidor, nunca no aparelho. */
-function pacotesPermitidos() {
-  const bruto = process.env.NOTIFICACAO_PACKAGES || 'com.santander.app,br.com.santander.way';
-  return bruto.split(',').map((p) => p.trim()).filter(Boolean);
-}
-
 /**
- * Captura vinda do aparelho. Responde sempre "aceito" quando o pacote é permitido:
- * erro de leitura é um estado da linha (sem_valor), não um erro HTTP, senão o
- * aparelho descarta a compra e ela some.
+ * Captura vinda do aparelho. O banco é resolvido pela `fonte` (pacote Android);
+ * o usuário do app é o dono vinculado ao banco no registro do servidor. Nenhum
+ * campo do corpo escolhe usuário. Responde sempre "aceito" quando o pacote é
+ * permitido: erro de leitura é um estado da linha (sem_valor), não erro HTTP,
+ * senão o aparelho descarta a compra e ela some.
  */
-async function registrar(usuarioId, corpo = {}) {
+async function registrar(corpo = {}, { dispositivoId } = {}) {
   const fonte = String(corpo.fonte || '').trim();
   if (!fonte) throw new ErroCaptura('campo "fonte" é obrigatório', 'fonte_obrigatoria');
 
-  if (!pacotesPermitidos().includes(fonte)) {
+  const pacote = pacotes.pacoteDaFonte(fonte);
+  if (!pacote) {
     return { aceito: false, motivo: 'fonte_nao_permitida' };
   }
+
+  const destino = await pacotes.usuarioDoPacote(pacote);
+  if (!destino) {
+    // Configuração quebrada (login do registro sem usuário): 500 para o aparelho
+    // manter o item na fila e tentar de novo, sem perder a compra.
+    throw new Error(`banco ${pacote.id} sem usuário configurado (login ${pacote.usuarioLogin})`);
+  }
+  const usuarioId = destino.id;
 
   const titulo = String(corpo.titulo || '').slice(0, 200);
   const texto = String(corpo.texto || '').slice(0, 2000);
   if (!titulo && !texto) throw new ErroCaptura('notificação vazia', 'notificacao_vazia');
 
-  if (!notificacao.ehNotificacaoDeCompra(titulo, texto)) {
+  if (!pacote.ehCompra(titulo, texto)) {
     return { aceito: false, motivo: 'nao_e_compra' };
   }
 
   const recebidoEm = corpo.recebido_em || corpo.recebidoEm || new Date().toISOString();
-  const lido = notificacao.parseNotificacao({ titulo, texto, recebidoEm });
+  const lido = pacote.parse({ titulo, texto, recebidoEm });
 
   // O banco re-publica o aviso com chave diferente; a chave de origem não pega.
-  // Sem esta checagem a fila mostra a mesma compra duas vezes.
+  // Sem esta checagem a fila mostra a mesma compra duas vezes. Pacote sem data no
+  // texto usa janela de 2 minutos; Santander segue no minuto exato.
   const repetida = await capturas.buscarDuplicadaRecente(usuarioId, {
     valor: lido.valor,
     ocorridaEm: lido.ocorridaEm,
     estabelecimento: lido.estabelecimento,
+    janelaMinutos: pacote.temDataNoTexto ? null : 2,
   });
   if (repetida) {
     return {
@@ -69,15 +77,19 @@ async function registrar(usuarioId, corpo = {}) {
       id: null,
       valor: lido.valor,
       estabelecimento: lido.estabelecimento,
+      destino: { id: destino.id, nome: destino.nome },
     };
   }
 
-  // Chave de idempotência. Ideal: id da notificação no aparelho. Sem ele, cai para
-  // um hash do conteúdo (declaradamente frágil, marcado com prefixo "auto:").
+  // Chave de idempotência. Ideal: id da notificação no aparelho, prefixado com o
+  // id do aparelho (dois celulares podem ler o mesmo banco para o mesmo usuário;
+  // sem o prefixo a mesma chave de dois celulares colidiria em ON CONFLICT).
+  // Sem id, cai para um hash do conteúdo (declaradamente frágil, "auto:").
   const origemIdBruto = corpo.origem_id || corpo.origemId;
-  const origemId = origemIdBruto
-    ? String(origemIdBruto).slice(0, 160)
+  const origemIdBase = origemIdBruto
+    ? String(origemIdBruto).slice(0, 140)
     : `auto:${crypto.createHash('sha256').update(`${fonte}|${titulo}|${texto}|${recebidoEm}`).digest('hex').slice(0, 40)}`;
+  const origemId = `${dispositivoId ? `d${dispositivoId}:` : ''}${origemIdBase}`.slice(0, 160);
 
   const { criado, linha } = await capturas.criar(usuarioId, {
     origem: 'notificacao',
@@ -110,6 +122,7 @@ async function registrar(usuarioId, corpo = {}) {
     estabelecimento: lido.estabelecimento,
     ocorrida_em: lido.ocorridaEm ? lido.ocorridaEm.toISOString() : null,
     cartao_final: lido.cartaoFinal,
+    destino: { id: destino.id, nome: destino.nome },
     // Donos vão junto para a notificação do celular usar os nomes reais nos botões.
     donos: (await capturas.listarTerceirosPorUso(usuarioId)).slice(0, 4),
   };
@@ -118,7 +131,10 @@ async function registrar(usuarioId, corpo = {}) {
 /** Nomes de dono aceitos no texto livre da notificação. */
 async function nomesDeDono(usuarioId) {
   const lista = await capturas.listarTerceiros(usuarioId);
-  return lista.filter((n) => n && n.toLowerCase() !== 'dodo');
+  // "Eu" é dono válido (o repositório normaliza para NULL). Sem ele na lista, a
+  // resposta "Eu mercado" da notificação saía toda como complemento
+  // ("(Eu mercado)") em vez de dono Eu + complemento "mercado".
+  return ['Eu', ...lista.filter((n) => n && n.toLowerCase() !== 'dodo')];
 }
 
 // Divide em centavos para a soma fechar exatamente com o valor da compra: os
@@ -231,7 +247,8 @@ async function confirmar(usuarioId, id, dados = {}) {
     const nomes = precisaNomes ? await nomesDeDono(usuarioId) : [];
     const lido = fonte ? notificacao.dividirDonos(fonte, nomes) : null;
     // Nome composto sem vírgula ("Vô Zeca") continua valendo literalmente.
-    const donos = textoLivre && !textoLivre.includes(',') ? [textoLivre] : lido ? lido.donos : [];
+    const nomeUnico = textoLivre && !textoLivre.includes(',') ? textoLivre : null;
+    const donos = nomeUnico ? [nomeUnico] : lido ? lido.donos : [];
 
     const valor = Number(dados.valor != null ? dados.valor : captura.valor);
     if (!Number.isFinite(valor) || valor <= 0) {
@@ -256,7 +273,9 @@ async function confirmar(usuarioId, id, dados = {}) {
       notificacao.montarDescricao({
         ocorridaEm: dataCompra,
         estabelecimento: captura.estabelecimento,
-        complemento: dados.complemento || (lido ? lido.complemento : ''),
+        // Dono escrito como nome único (campo livre "Eu", "Vô Zeca") não vira
+        // complemento entre parênteses: senão a descrição saía "26/12 LOJA (Eu)".
+        complemento: dados.complemento || (nomeUnico ? '' : lido ? lido.complemento : ''),
       });
 
     const terceiro = donos.length === 1 ? donos[0] : null;
@@ -382,7 +401,7 @@ async function vincularPorLancamento(usuarioId, { valor, data, lancamentoId }) {
 module.exports = {
   ErroCaptura,
   dividirValor,
-  pacotesPermitidos,
+  pacotesPermitidos: pacotes.pacotesPermitidos,
   registrar,
   confirmar,
   ignorar,

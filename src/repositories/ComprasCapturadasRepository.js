@@ -302,19 +302,34 @@ async function mesFechado(usuarioId, data) {
  * mostraria a mesma compra duas vezes. Compara valor, minuto e estabelecimento
  * entre o que ainda está aberto.
  */
-async function buscarDuplicadaRecente(usuarioId, { valor, ocorridaEm, estabelecimento }) {
+async function buscarDuplicadaRecente(usuarioId, { valor, ocorridaEm, estabelecimento, janelaMinutos } = {}) {
   if (valor == null || !ocorridaEm) return null;
+  const params = [usuarioId, valor, ocorridaEm, estabelecimento || '', [...STATUS_ABERTOS, STATUS.RECORRENTE]];
+  // Pacote sem data no texto (Nubank) usa janela em minutos: a republicação do
+  // mesmo aviso pode chegar em outro minuto. Santander continua no minuto exato.
+  let comparacao = "to_char(ocorrida_em, 'YYYY-MM-DD HH24:MI') = to_char($3::timestamptz, 'YYYY-MM-DD HH24:MI')";
+  const minutos = Number(janelaMinutos);
+  if (Number.isFinite(minutos) && minutos > 0) {
+    params.push(Math.round(minutos * 60));
+    comparacao = 'ABS(EXTRACT(EPOCH FROM (ocorrida_em - $3::timestamptz))) <= $6';
+  }
   const resultado = await db.query(
     `SELECT * FROM compras_capturadas
       WHERE usuario_id = $1
         AND ABS(valor - $2) <= 0.01
-        AND to_char(ocorrida_em, 'YYYY-MM-DD HH24:MI') = to_char($3::timestamptz, 'YYYY-MM-DD HH24:MI')
+        AND ${comparacao}
         AND COALESCE(estabelecimento, '') = COALESCE($4, '')
         AND status = ANY($5::text[])
       ORDER BY id
       LIMIT 1`,
-    [usuarioId, valor, ocorridaEm, estabelecimento || '', [...STATUS_ABERTOS, STATUS.RECORRENTE]]
+    params
   );
+  return resultado.rows[0] || null;
+}
+
+/** Busca crua por id (as rotas do aparelho validam o dono pelo banco da fonte). */
+async function buscarPorId(id) {
+  const resultado = await db.query('SELECT * FROM compras_capturadas WHERE id = $1', [id]);
   return resultado.rows[0] || null;
 }
 
@@ -384,6 +399,7 @@ module.exports = {
   criar,
   listar,
   resumo,
+  buscarPorId,
   marcarConfirmando,
   reverterParaPendente,
   marcarConfirmada,

@@ -58,12 +58,13 @@ class NotifListener : NotificationListenerService() {
         Uploader.agendar(this, urgente = true)
     }
 
-    /** Filtro barato: ignora fatura, oferta, saldo e aviso genérico do banco. */
+    /** Filtro barato: ignora fatura, oferta, saldo e aviso genérico do banco.
+     *  Genérico de propósito: quem decide se é compra de verdade é o servidor,
+     *  com a regra do banco (fonte). Aqui só evita encher a fila local. */
     private fun pareceCompra(titulo: String, texto: String): Boolean {
         val junto = "$titulo $texto".lowercase()
-        val temCompra = junto.contains("compra") || junto.contains("compra aprovada")
+        val temCompra = junto.contains("compra")
         val temValor = Regex("""r\$\s*\d""").containsMatchIn(junto)
-        val temCartao = junto.contains("cartão") || junto.contains("cartao") || junto.contains("final")
-        return temCompra && temValor && temCartao
+        return temCompra && temValor
     }
 }

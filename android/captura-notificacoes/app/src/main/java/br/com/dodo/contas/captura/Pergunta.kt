@@ -41,7 +41,11 @@ object Pergunta {
 
     private fun brl(valor: Double?): String =
         if (valor == null) "valor não lido"
-        else "R$ " + String.format("%,.2f", valor).replace(",", "X").replace(".", ",").replace("X", ".")
+        // Formata em Locale.US (vírgula de milhar, ponto decimal) e troca para o
+        // padrão brasileiro. Formatar no locale do aparelho (pt-BR já usa vírgula)
+        // e depois trocar invertia os separadores e mostrava "R$ 10.97".
+        else "R$ " + String.format(java.util.Locale.US, "%,.2f", valor)
+            .replace(",", "X").replace(".", ",").replace("X", ".")
 
     /** ISO em UTC vindo do servidor -> "dd/MM HH:mm" no fuso do aparelho. */
     private fun quandoLocal(iso: String?): String {
@@ -76,12 +80,22 @@ object Pergunta {
         // O servidor manda ISO em UTC (2026-11-28T14:34:00.000Z). Cortar a string
         // mostrava 14:34 em vez de 11:34; formata no fuso do aparelho.
         val quando = quandoLocal(registro.ocorridaEm).let { if (it.isNotBlank()) " · $it" else "" }
+        // Quando o banco é de outro usuário (Nubank lido no celular do Dodo), o
+        // aviso deixa claro para qual conta a compra vai. Se é o mesmo dono do
+        // aparelho, fica como antes (sem ruído).
+        val base = "De quem é esta compra?$final$quando"
+        val padrao = Config.usuarioPadraoNome(c)
+        val destino = registro.destinoNome.orEmpty()
+        val outraConta = destino.isNotBlank() && padrao.isNotBlank() &&
+            !destino.equals(padrao, ignoreCase = true)
+        val resumo = if (outraConta) "$base · Vai para: $destino" else base
+        val texto = if (outraConta) "$base\nVai para a conta: $destino" else base
 
         val construtor = NotificationCompat.Builder(c, CANAL)
             .setSmallIcon(R.drawable.ic_contas)
             .setContentTitle("${brl(registro.valor)} · $estabelecimento")
-            .setContentText("De quem é esta compra?$final$quando")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("De quem é esta compra?$final$quando"))
+            .setContentText(resumo)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setOnlyAlertOnce(false)

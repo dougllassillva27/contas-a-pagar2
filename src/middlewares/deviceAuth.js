@@ -36,7 +36,7 @@ function criarDeviceAuth() {
 
       const hash = hashToken(token);
       const resultado = await db.query(
-        `SELECT id, usuario_id, token_hash FROM dispositivos
+        `SELECT id, usuario_id, nome, token_hash FROM dispositivos
           WHERE token_hash = $1 AND revogado_em IS NULL
           LIMIT 1`,
         [hash]
@@ -46,7 +46,7 @@ function criarDeviceAuth() {
         return res.status(401).json({ success: false, error: 'dispositivo não autorizado' });
       }
 
-      req.dispositivo = { id: linha.id, usuarioId: linha.usuario_id };
+      req.dispositivo = { id: linha.id, usuarioId: linha.usuario_id, nome: linha.nome || '' };
       // Telemetria de uso não pode derrubar a captura da compra.
       db.query('UPDATE dispositivos SET ultimo_uso_em = NOW() WHERE id = $1', [linha.id]).catch(() => {});
       return next();

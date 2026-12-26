@@ -9,14 +9,18 @@
     <string name="dica_servidor">https://contas.dougllassillva.com.br</string>
     <string name="rotulo_token">Token deste aparelho</string>
     <string name="dica_token">gerado com criarDispositivo.js</string>
-    <string name="rotulo_pacotes">Pacotes lidos</string>
-    <string name="dica_pacotes">separados por vírgula</string>
+    <string name="rotulo_banco">Banco das notificações</string>
+    <string name="destino_indefinido">Carregue o catálogo do servidor para ver o destino</string>
+    <string name="destino_formato">As compras deste banco vão para: %1$s</string>
+    <string name="dica_banco">Vale para as próximas compras; as que já estão na fila não mudam.</string>
     <string name="salvar">Salvar</string>
     <string name="testar">Testar conexão</string>
     <string name="acesso">Abrir acesso a notificações</string>
     <string name="perguntar_pendentes">Perguntar as pendentes</string>
     <string name="situacao">Situação</string>
     <string name="pill_ligado">ligado</string>
+    <string name="pill_parado">parado</string>
     <string name="pill_desligado">desligado</string>
+    <string name="versao_app">1.2</string>
     <string name="rodape">Se parar de capturar, confira o acesso a notificações e a otimização de bateria. O que não for classificado aqui fica na tela Entrada do app web.</string>
 </resources>

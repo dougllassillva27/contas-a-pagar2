@@ -17,6 +17,10 @@ import java.util.concurrent.TimeUnit
  * Sobe a fila local para o servidor. Roda em duas situações: logo depois de uma
  * captura (urgente) e a cada 30 min como rede de segurança (fila que sobrou de
  * um período sem rede).
+ *
+ * Regra de erro: falha transitória (sem rede, 5xx) mantém o item e tenta de novo;
+ * erro definitivo do item (4xx) tira o item da fila e fica anotado na tela; token
+ * recusado (401) para o laço sem descartar nada, para o dono corrigir o token.
  */
 class UploadWorker(contexto: Context, params: WorkerParameters) : CoroutineWorker(contexto, params) {
 
@@ -26,23 +30,47 @@ class UploadWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
 
         val pendentes = Spool.listar(contexto)
         for (captura in pendentes) {
-            val registro = Api.registrar(contexto, captura)
-            if (registro == null) {
-                // Servidor fora ou sem rede: tenta de novo depois.
-                return Result.retry()
-            }
-            Spool.remover(contexto, captura)
-            Config.anotar(contexto, "ultimo_envio", System.currentTimeMillis().toString())
-
-            when {
-                !registro.aceito -> Config.anotar(contexto, "ultimo_ignorado", registro.motivo ?: "?")
-                registro.id == null -> Config.anotar(contexto, "ultimo_duplicado", "já existia no servidor")
-                registro.criado -> Pergunta.mostrar(contexto, registro, captura)
-                else -> Config.anotar(contexto, "ultimo_duplicado", "reenvio do aparelho")
+            when (val envio = Api.registrar(contexto, captura)) {
+                is Api.Envio.Falha -> {
+                    // Servidor fora ou sem rede: tenta de novo depois.
+                    return Result.retry()
+                }
+                is Api.Envio.TokenRecusado -> {
+                    Config.anotar(contexto, "token_recusado", System.currentTimeMillis().toString())
+                    return Result.success()
+                }
+                is Api.Envio.Definitivo -> {
+                    Spool.remover(contexto, captura)
+                    Config.anotar(contexto, "ultimo_descarte", evento(Motivos.humanos(envio.motivo)))
+                }
+                is Api.Envio.Ok -> {
+                    Spool.remover(contexto, captura)
+                    val agora = System.currentTimeMillis()
+                    Config.anotar(contexto, "ultimo_envio", agora.toString())
+                    Config.anotar(contexto, "token_recusado", "")
+                    val registro = envio.registro
+                    when {
+                        registro == null -> Config.anotar(
+                            contexto,
+                            "ultimo_descarte",
+                            evento("Resposta inválida do servidor")
+                        )
+                        !registro.aceito -> Config.anotar(
+                            contexto,
+                            "ultimo_ignorado",
+                            evento(Motivos.humanos(registro.motivo))
+                        )
+                        registro.id == null -> Config.anotar(contexto, "ultimo_duplicado", "já existia no servidor")
+                        registro.criado -> Pergunta.mostrar(contexto, registro, captura)
+                        else -> Config.anotar(contexto, "ultimo_duplicado", "reenvio do aparelho")
+                    }
+                }
             }
         }
         return Result.success()
     }
+
+    private fun evento(texto: String): String = "${System.currentTimeMillis()}|$texto"
 
     companion object {
         private const val IMEDIATO = "captura-imediata"

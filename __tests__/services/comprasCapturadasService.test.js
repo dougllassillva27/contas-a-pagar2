@@ -210,4 +210,22 @@ describe('confirmar com um dono (regressão)', () => {
       totalParcelas: 3,
     });
   });
+
+  test('dono escrito como nome único não vira complemento entre parênteses', async () => {
+    const eu = await confirmar(1, 7, { terceiro: 'Eu' });
+    expect(lancamentos.addLancamentoComId.mock.calls[0][1].descricao).toBe('01/12 RESTAURANTE KAR');
+    expect(eu.descricao).toBe('01/12 RESTAURANTE KAR');
+
+    await confirmar(1, 7, { terceiro: 'Vô Zeca' });
+    expect(lancamentos.addLancamentoComId.mock.calls[1][1].descricao).toBe('01/12 RESTAURANTE KAR');
+  });
+
+  test('resposta "Eu mercado" reconhece Eu como dono e mercado como complemento', async () => {
+    await confirmar(1, 7, { resposta: 'Eu mercado' });
+
+    expect(lancamentos.addLancamentoComId.mock.calls[0][1]).toMatchObject({
+      nomeTerceiro: 'Eu',
+      descricao: '01/12 RESTAURANTE KAR (mercado)',
+    });
+  });
 });

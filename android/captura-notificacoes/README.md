@@ -6,10 +6,14 @@ resposta do dono.
 
 ## O que ele faz e o que ele NÃO faz
 
-- Lê apenas os pacotes listados na tela de ajustes (`com.santander.app`,
-  `br.com.santander.way` por padrão). O filtro acontece antes de olhar o texto.
+- **Leitura da notificação**: lê **só** as notificações dos pacotes do banco
+  escolhido na tela de ajustes (o filtro acontece antes de olhar o texto). O
+  banco escolhido define os pacotes; o **destino é o dono do banco** e está no
+  servidor: Santander lança em Dodo, Nubank lança em Vitoria. O app não escolhe
+  usuário, só mostra "As compras deste banco vão para: X".
 - Grava a compra em disco **antes** de qualquer chamada de rede.
 - Sobe para `POST /api/v1/integracao/notificacao` com o token do aparelho.
+- Busca bancos e donos em `GET /api/v1/integracao/notificacao/catalogo`.
 - Mostra a notificação de pergunta depois que o servidor responde, porque é ele
   que tem o id da compra.
 - Não cria lançamento sozinho, não lê o resto do celular, não guarda texto de

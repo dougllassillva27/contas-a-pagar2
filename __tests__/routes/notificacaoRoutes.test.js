@@ -17,6 +17,7 @@ jest.mock('../../src/repositories/ComprasCapturadasRepository', () => ({
   criar: jest.fn(),
   listar: jest.fn(),
   resumo: jest.fn(),
+  buscarPorId: jest.fn(),
   marcarConfirmando: jest.fn(),
   reverterParaPendente: jest.fn(),
   marcarConfirmada: jest.fn(),
@@ -28,6 +29,34 @@ jest.mock('../../src/repositories/ComprasCapturadasRepository', () => ({
   listarTerceiros: jest.fn(),
   listarTerceirosPorUso: jest.fn().mockResolvedValue(['Mãe', 'Casa', 'Davi', 'Vô']),
 }));
+
+jest.mock('../../src/config/db', () => ({
+  query: jest.fn(),
+}));
+
+const db = require('../../src/config/db');
+
+const USUARIOS = {
+  dodo: { id: 1, nome: 'Dodo' },
+  vitoria: { id: 2, nome: 'Vitoria' },
+};
+
+function configurarUsuarios() {
+  db.query.mockImplementation(async (sql, params) => {
+    const texto = String(sql || '');
+    if (texto.includes('FROM usuarios')) {
+      if (texto.includes('WHERE login')) {
+        const usuario = USUARIOS[params[0]];
+        return { rows: usuario ? [usuario] : [] };
+      }
+      if (texto.includes('WHERE id')) {
+        const usuario = Object.values(USUARIOS).find((u) => u.id === Number(params[0]));
+        return { rows: usuario ? [usuario] : [] };
+      }
+    }
+    return { rows: [] };
+  });
+}
 
 jest.mock('../../src/repositories/LancamentoRepository', () => ({
   addLancamentoComId: jest.fn(),
@@ -45,6 +74,7 @@ jest.mock('../../src/repositories/RecorrenciaRepository', () => ({
 const capturas = require('../../src/repositories/ComprasCapturadasRepository');
 const lancamentos = require('../../src/repositories/LancamentoRepository');
 const notificacaoRoutes = require('../../src/routes/notificacaoRoutes');
+const pacotes = require('../../src/services/pacotesNotificacao');
 
 const TEXTO_REAL = 'Compra no cartão final 7089, de R$ 122,59, em 25/11/26, às 14:43, em BERZERK, aprovada.';
 
@@ -68,6 +98,8 @@ describe('POST /api/v1/integracao/notificacao', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    pacotes.limparCacheUsuarios();
+    configurarUsuarios();
     app = appComDispositivo();
     capturas.criar.mockResolvedValue({ criado: true, linha: { id: 5, status: 'pendente' } });
   });
@@ -78,10 +110,18 @@ describe('POST /api/v1/integracao/notificacao', () => {
       .send({ fonte: 'com.santander.app', origem_id: 'notif-1', titulo: 'Compra aprovada!', texto: TEXTO_REAL });
 
     expect(res.status).toBe(202);
-    expect(res.body).toMatchObject({ success: true, aceito: true, criado: true, valor: 122.59, estabelecimento: 'BERZERK' });
+    expect(res.body).toMatchObject({
+      success: true,
+      aceito: true,
+      criado: true,
+      valor: 122.59,
+      estabelecimento: 'BERZERK',
+      destino: { id: 1, nome: 'Dodo' },
+    });
 
     const enviado = capturas.criar.mock.calls[0][1];
-    expect(enviado).toMatchObject({ fonte: 'com.santander.app', origemId: 'notif-1', valor: 122.59, cartaoFinal: '7089' });
+    expect(enviado).toMatchObject({ fonte: 'com.santander.app', origemId: 'd9:notif-1', valor: 122.59, cartaoFinal: '7089' });
+    expect(capturas.criar.mock.calls[0][0]).toBe(1);
     expect(lancamentos.addLancamentoComId).not.toHaveBeenCalled();
   });
 
@@ -149,7 +189,15 @@ describe('POST /api/v1/integracao/notificacao/:id/confirmar', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    pacotes.limparCacheUsuarios();
+    configurarUsuarios();
     app = appComDispositivo();
+    capturas.buscarPorId.mockResolvedValue({
+      id: 5,
+      usuario_id: 1,
+      fonte: 'com.santander.app',
+      status: 'pendente',
+    });
     capturas.marcarConfirmando.mockResolvedValue(captura);
     capturas.mesFechado.mockResolvedValue(false);
     capturas.buscarEquivalenteParaVinculo.mockResolvedValue(null);
@@ -261,15 +309,168 @@ describe('POST /api/v1/integracao/notificacao/:id/confirmar', () => {
 });
 
 describe('GET /api/v1/integracao/notificacao/pendentes', () => {
-  test('devolve fila e resumo', async () => {
-    const app = appComDispositivo(2);
+  beforeEach(() => {
+    jest.clearAllMocks();
+    pacotes.limparCacheUsuarios();
+    configurarUsuarios();
     capturas.listar.mockResolvedValue([{ id: 1, status: 'pendente' }]);
     capturas.resumo.mockResolvedValue({ pendentes: 1, semValor: 0, ultimaCapturaEm: null });
+  });
+
+  test('devolve fila e resumo (sem banco: fila do dono do aparelho)', async () => {
+    const app = appComDispositivo(2);
 
     const res = await request(app).get('/api/v1/integracao/notificacao/pendentes');
 
     expect(res.status).toBe(200);
     expect(res.body.resumo.pendentes).toBe(1);
     expect(capturas.listar).toHaveBeenCalledWith(2, expect.anything());
+  });
+
+  test('banco=nubank lista a fila da Vitoria e informa o destino', async () => {
+    const app = appComDispositivo(2);
+
+    const res = await request(app).get('/api/v1/integracao/notificacao/pendentes?banco=nubank');
+
+    expect(res.status).toBe(200);
+    expect(capturas.listar).toHaveBeenCalledWith(2, expect.anything());
+    expect(res.body.destino).toEqual({ id: 2, nome: 'Vitoria' });
+  });
+
+  test('banco de outro dono omite texto_bruto na resposta', async () => {
+    const app = appComDispositivo(1);
+    capturas.listar.mockResolvedValue([
+      { id: 1, status: 'pendente', valor: 30, texto_bruto: 'Compra sigilosa final 1234', estabelecimento: 'LOJA' },
+    ]);
+
+    const res = await request(app).get('/api/v1/integracao/notificacao/pendentes?banco=nubank');
+
+    expect(res.status).toBe(200);
+    expect(capturas.listar).toHaveBeenCalledWith(2, expect.anything());
+    expect(res.body.destino).toEqual({ id: 2, nome: 'Vitoria' });
+    expect(res.body.itens[0]).not.toHaveProperty('texto_bruto');
+    expect(res.body.itens[0]).toMatchObject({ id: 1, valor: 30 });
+  });
+
+  test('banco desconhecido devolve 400', async () => {
+    const app = appComDispositivo(2);
+
+    const res = await request(app).get('/api/v1/integracao/notificacao/pendentes?banco=itau');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('banco_invalido');
+    expect(capturas.listar).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/v1/integracao/notificacao/catalogo', () => {
+  test('lista bancos com o dono de cada um e o aparelho', async () => {
+    jest.clearAllMocks();
+    pacotes.limparCacheUsuarios();
+    configurarUsuarios();
+    const app = appComDispositivo(2);
+
+    const res = await request(app).get('/api/v1/integracao/notificacao/catalogo');
+
+    expect(res.status).toBe(200);
+    expect(res.body.aparelho).toMatchObject({ id: 9, usuario_padrao: { id: 2, nome: 'Vitoria' } });
+    const santander = res.body.pacotes.find((p) => p.id === 'santander');
+    const nubank = res.body.pacotes.find((p) => p.id === 'nubank');
+    expect(santander.destino).toEqual({ id: 1, nome: 'Dodo' });
+    expect(nubank.destino).toEqual({ id: 2, nome: 'Vitoria' });
+    expect(nubank.pacotes).toContain('com.nu.production');
+  });
+});
+
+describe('destino vinculado ao banco (sem usuário no corpo)', () => {
+  let app;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    pacotes.limparCacheUsuarios();
+    configurarUsuarios();
+    app = appComDispositivo(1);
+    capturas.criar.mockResolvedValue({ criado: true, linha: { id: 9, status: 'pendente' } });
+  });
+
+  test('Nubank grava no usuário Vitoria mesmo vindo de aparelho do Dodo', async () => {
+    const res = await request(app)
+      .post('/api/v1/integracao/notificacao')
+      .send({
+        fonte: 'com.nu.production',
+        origem_id: 'nu-1',
+        titulo: 'Compra aprovada',
+        texto: 'Compra de R$ 45,90 APROVADA em Padaria Central.',
+        usuario_id: 1,
+        usuario_destino: 1,
+      });
+
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({ aceito: true, destino: { id: 2, nome: 'Vitoria' }, valor: 45.9 });
+    expect(capturas.criar.mock.calls[0][0]).toBe(2);
+    const enviado = capturas.criar.mock.calls[0][1];
+    expect(enviado.estabelecimento).toBe('Padaria Central');
+  });
+
+  test('Nubank recusada não vira captura', async () => {
+    const res = await request(app)
+      .post('/api/v1/integracao/notificacao')
+      .send({ fonte: 'com.nu.production', origem_id: 'nu-2', titulo: 'Nubank', texto: 'Compra de R$ 89,99 REPROVADA em Kabum' });
+
+    expect(res.body).toMatchObject({ aceito: false, motivo: 'nao_e_compra' });
+    expect(capturas.criar).not.toHaveBeenCalled();
+  });
+
+  test('prompt "Você está fazendo uma compra?" não vira captura', async () => {
+    const res = await request(app)
+      .post('/api/v1/integracao/notificacao')
+      .send({ fonte: 'com.nu.production', origem_id: 'nu-3', titulo: 'Nubank', texto: 'Você está fazendo uma compra de R$ 529,00?' });
+
+    expect(res.body).toMatchObject({ aceito: false, motivo: 'nao_e_compra' });
+  });
+
+  test('fatura Santander com R$ não passa pelo filtro', async () => {
+    const res = await request(app)
+      .post('/api/v1/integracao/notificacao')
+      .send({ fonte: 'com.santander.app', origem_id: 's-1', titulo: 'Sua fatura fechou', texto: 'Fatura fechada em R$ 1.234,56, vence dia 10/12' });
+
+    expect(res.body).toMatchObject({ aceito: false, motivo: 'nao_e_compra' });
+    expect(capturas.criar).not.toHaveBeenCalled();
+  });
+
+  test('captura inconsistente com o dono do banco devolve o mesmo 404 de id inexistente', async () => {
+    app = appComDispositivo(1);
+    capturas.buscarPorId
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 5, usuario_id: 1, fonte: 'com.nu.production', status: 'pendente' });
+
+    const inexistente = await request(app).post('/api/v1/integracao/notificacao/999/confirmar').send({});
+    const inconsistente = await request(app).post('/api/v1/integracao/notificacao/5/confirmar').send({});
+
+    expect(inexistente.status).toBe(404);
+    expect(inconsistente.status).toBe(404);
+    expect(inexistente.body.error).toBe('captura_nao_encontrada');
+    expect(inconsistente.body.error).toBe('captura_nao_encontrada');
+    expect(capturas.marcarConfirmando).not.toHaveBeenCalled();
+  });
+
+  test('confirmar captura Nubank usa o usuário do banco (Vitoria)', async () => {
+    capturas.buscarPorId.mockResolvedValue({ id: 5, usuario_id: 2, fonte: 'com.nu.production', status: 'pendente' });
+    capturas.marcarConfirmando.mockResolvedValue({
+      id: 5,
+      valor: 45.9,
+      ocorrida_em: new Date(),
+      estabelecimento: 'Padaria Central',
+      status_anterior: 'pendente',
+    });
+    capturas.mesFechado.mockResolvedValue(false);
+    capturas.buscarEquivalenteParaVinculo.mockResolvedValue(null);
+    capturas.listarTerceiros.mockResolvedValue([]);
+    lancamentos.addLancamentoComId.mockResolvedValue(88);
+
+    const res = await request(app).post('/api/v1/integracao/notificacao/5/confirmar').send({});
+
+    expect(res.status).toBe(200);
+    expect(capturas.marcarConfirmando).toHaveBeenCalledWith(2, 5);
   });
 });

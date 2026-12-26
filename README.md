@@ -170,12 +170,14 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 
 ### 📲 Captura de Compras pelo Celular (notificação do banco)
 
-- **Leitura da notificação**: app Android próprio (`android/captura-notificacoes/`) escuta só os pacotes do banco (`com.santander.app`, `br.com.santander.way`) e manda o texto bruto para `POST /api/v1/integracao/notificacao`
+- **Leitura da notificação**: app Android próprio (`android/captura-notificacoes/`) escuta só os pacotes do banco escolhido na tela de ajustes e manda o texto bruto para `POST /api/v1/integracao/notificacao`
+- **Banco vinculado ao dono**: o registro em `src/services/pacotesNotificacao.js` declara, por banco, os pacotes Android, o filtro, o parser e o `usuarioLogin` dono (Santander = Dodo, Nubank = Vitoria). O aparelho escolhe só o banco; o usuário destino nunca vem do corpo da requisição. O APK descobre os bancos e o dono de cada um por `GET /api/v1/integracao/notificacao/catalogo`
 - **Fila, não lançamento**: a compra entra em `compras_capturadas` como fato bruto. Nada vira lançamento sem a confirmação do dono, porque a maior parte das compras do mês é de terceiros
 - **Pergunta na bandeja**: o app publica a própria notificação com os botões do dono mais usado (Eu, Mãe, Casa, ...) e um campo de resposta. `Mãe mercado` grava dono e descrição entre parênteses; `Davi 3x` grava parcelamento
 - **Data da compra**: o lançamento nasce com a data da compra, nunca com a data do toque. Mês fechado bloqueia com erro explícito em vez de gravar escondido
-- **Deduplicação em três frentes**: chave de origem do aparelho, valor + minuto + estabelecimento (o banco republica o mesmo aviso) e vínculo com lançamento já existente (por horário quando veio de captura, por dia + valor só quando é lançamento manual). Compra repetível no mesmo dia (pedágio, café) continua sendo compra diferente
+- **Deduplicação em três frentes**: chave de origem do aparelho (prefixada com o id do aparelho no servidor), valor + minuto + estabelecimento (o banco republica o mesmo aviso; pacote sem data no texto, como Nubank, usa janela de 2 minutos) e vínculo com lançamento já existente (por horário quando veio de captura, por dia + valor só quando é lançamento manual). Compra repetível no mesmo dia (pedágio, café) continua sendo compra diferente
 - **Token por aparelho**: a tabela `dispositivos` guarda só o hash, revogável por `node src/scripts/criarDispositivo.js --revogar <id>`. O `API_TOKEN` global nunca vai para o APK
+- **Retenção**: `src/scripts/expurgarCapturas.js` apaga capturas fechadas com mais de 30 dias (`docker exec contas-a-pagar node src/scripts/expurgarCapturas.js`), pelo timer diário do host; captura aberta nunca é apagada
 - **Ignorar é reversível**: o `×` pede confirmação (modal do app) e o cabeçalho da tela mostra `ignoradas (N)`, com **Recuperar** em cada linha. `POST /api/compras-capturadas/:id/restaurar` devolve para a fila; só compra `ignorada` volta
 - **Tela Pendentes**: o que não foi classificado no celular aparece no app web (atalho `Alt + E`), com pílulas de dono que **preenchem** o campo `Terceiro` (digitável, para nome novo), seletor de parcelas e faixa de "captura parada há N dias". Quem lança é o botão **Lançar**
 - **Parcela do mês, não o total**: o seletor `4x` lança o **valor da parcela** (R$ 168,32 em 4x vira R$ 42,08 com `parcela 1/4`), com o selo `4x de R$ 42,08` embaixo do valor cheio que veio da notificação. Vale igual para `Davi 3x` digitado no celular e para o rateio (`Eu,Mãe` divide também a parcela). As parcelas seguintes nascem mês a mês pela cópia mensal
@@ -675,9 +677,9 @@ PLUGGY_ACCOUNT_ID=account_id_do_cartao
 # Em HTTP puro (preview na VPS sem TLS) o cookie precisa disto, senão o login não persiste
 COOKIE_SECURE=false
 
-# Captura por notificação (app Android) - pacotes cujas notificações são aceitas.
-# O app manda o texto bruto; o servidor só grava se a fonte estiver nesta lista.
-NOTIFICACAO_PACKAGES=com.santander.app,br.com.santander.way
+# Captura por notificação (app Android): bancos/pacotes, filtro, parser e dono de
+# cada banco vivem no registro em código (src/services/pacotesNotificacao.js).
+# Não existe variável de ambiente de pacotes.
 ```
 
 ### 5️⃣ Rodar
@@ -692,9 +694,9 @@ Acesse: `http://localhost:3000`
 
 ## 🧪 Testes Automatizados (Jest & Supertest)
 
-A aplicação possui uma suíte de testes robusta contendo **468 testes automatizados** com execução ultrarrápida (~12s totais). Estado atual: 467 passando e 1 skipped.
+A aplicação possui uma suíte de testes robusta contendo **521 testes automatizados** com execução ultrarrápida (~14s totais). Estado atual: 520 passando e 1 skipped.
 
-- **Captura por notificação**: parser do texto do banco testado com as notificações reais (valor, cartão, data, hora, estabelecimento), interpretação da resposta digitada (`Mãe mercado`, `Davi 3x`) e rotas M2M cobrindo reenvio, pacote fora da lista, duplicata, mês fechado e compra sem valor.
+- **Captura por notificação**: parser do texto dos bancos (Santander com as notificações reais: valor, cartão, data, hora, estabelecimento; Nubank com amostras sintéticas: aprovada, recusada, prompt de confirmação e fatura/Pix), filtro do Santander endurecido, registro de bancos com dono por banco, catálogo do aparelho, rotas M2M cobrindo reenvio, pacote fora da lista, duplicata, mês fechado, compra sem valor e fila do banco (`?banco=`) com omissão de `texto_bruto` de outro usuário.
 
 - **Unitários**: Regras de negócio, _parseHelpers_, formatadores, cálculo de datas (fuso UTC-3 blindado) e motor de regras SaaS.
 - **Conciliação do cartão**: motor de _match_ testado isoladamente (parcela escrita no nome do banco, valor + similaridade, valor aproximado só com âncora ou candidato único, rateio 1:N por descrição e por recorrência cadastrada, rejeição de ambiguidade, pagamento de fatura e projeções do conector).
