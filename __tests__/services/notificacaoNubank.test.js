@@ -1,9 +1,9 @@
 // ==============================================================================
 // 🧪 notificacaoService - banco Nubank (filtro e parse) + filtro Santander
 // ==============================================================================
-// Os textos do Nubank aqui são SINTÉTICOS, com a estrutura relatada em fóruns e
-// reclamações públicas ("Compra de R$ X APROVADA em <loja>") até chegar a amostra
-// real do aparelho da Vitoria. Nenhuma amostra pessoal entra em fixture.
+// Os textos do Nubank aqui são SINTÉTICOS, com a estrutura real medida em
+// 26/12/2026 ("Compra no crédito aprovada" + "Compra de R$ X APROVADA em <loja>
+// para o cartão com final 1234."), sem dados pessoais da amostra do aparelho.
 // ==============================================================================
 
 const notificacao = require('../../src/services/notificacaoService');
