@@ -694,8 +694,9 @@ Acesse: `http://localhost:3000`
 
 ## 🧪 Testes Automatizados (Jest & Supertest)
 
-A aplicação possui uma suíte de testes robusta contendo **521 testes automatizados** com execução ultrarrápida (~14s totais). Estado atual: 520 passando e 1 skipped.
+A aplicação possui uma suíte de testes robusta contendo **551 testes automatizados** com execução ultrarrápida (~14s totais). Estado atual: 550 passando e 1 skipped.
 
+- **Edição em lote no Terceiro**: `PUT /api/lancamentos/:id` com vírgula em `nome_terceiro` (ou `bulk_mode` + `terceiros[]`) expande em N contas (a editada fica com o nome atual, as novas nascem PENDENTE, irmão idêntico não duplica, teto de 20 nomes / 100 caracteres, mês fechado só no lote).
 - **Captura por notificação**: parser do texto dos bancos (Santander com as notificações reais: valor, cartão, data, hora, estabelecimento; Nubank com amostras sintéticas: aprovada, recusada, prompt de confirmação e fatura/Pix), filtro do Santander endurecido, registro de bancos com dono por banco, catálogo do aparelho, rotas M2M cobrindo reenvio, pacote fora da lista, duplicata, mês fechado, compra sem valor e fila do banco (`?banco=`) com omissão de `texto_bruto` de outro usuário.
 
 - **Unitários**: Regras de negócio, _parseHelpers_, formatadores, cálculo de datas (fuso UTC-3 blindado) e motor de regras SaaS.
