@@ -20,6 +20,29 @@ beforeEach(() => {
 });
 
 // ==========================================================================
+// normalizarTerceiro — Eu/Dodo/vazio viram null; resto vira texto trimado
+// ==========================================================================
+describe('normalizarTerceiro', () => {
+  test('Eu/Dodo/vazio viram null (conta própria), sem caixa', () => {
+    expect(lancamentoRepo.normalizarTerceiro('Eu')).toBeNull();
+    expect(lancamentoRepo.normalizarTerceiro('eu')).toBeNull();
+    expect(lancamentoRepo.normalizarTerceiro('  Dodo ')).toBeNull();
+    expect(lancamentoRepo.normalizarTerceiro('')).toBeNull();
+    expect(lancamentoRepo.normalizarTerceiro(null)).toBeNull();
+    expect(lancamentoRepo.normalizarTerceiro(undefined)).toBeNull();
+  });
+
+  test('nome comum vem trimado e preserva a grafia', () => {
+    expect(lancamentoRepo.normalizarTerceiro('  Casa  ')).toBe('Casa');
+    expect(lancamentoRepo.normalizarTerceiro('Vô Zeca')).toBe('Vô Zeca');
+  });
+
+  test('numero vindo de JSON vira texto em vez de estourar', () => {
+    expect(lancamentoRepo.normalizarTerceiro(123)).toBe('123');
+  });
+});
+
+// ==========================================================================
 // addLancamento — verifica que monta a query corretamente
 // ==========================================================================
 describe('addLancamento', () => {
@@ -418,6 +441,113 @@ describe('addLancamentosBulk', () => {
       .mockRejectedValueOnce(new Error('Falha no Insert'));
 
     await expect(lancamentoRepo.addLancamentosBulk(1, {}, ['Mae'])).rejects.toThrow('Falha no Insert');
+
+    expect(mockClient.query).toHaveBeenCalledWith('ROLLBACK');
+    expect(mockClient.release).toHaveBeenCalled();
+  });
+});
+
+// ==========================================================================
+// updateLancamentoComTerceiros — edição em lote (transação)
+// ==========================================================================
+describe('updateLancamentoComTerceiros', () => {
+  let mockClient;
+  const dados = {
+    descricao: 'Teste1',
+    valor: 500,
+    tipo: 'CARTAO',
+    categoria: null,
+    parcelaAtual: null,
+    totalParcelas: null,
+  };
+
+  beforeEach(() => {
+    mockClient = {
+      query: jest.fn(),
+      release: jest.fn(),
+    };
+    db.getClient.mockResolvedValue(mockClient);
+  });
+
+  test('atualiza a linha e insere um lançamento por nome extra, com COMMIT', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ vencimento: '2026-12-10' }] }) // UPDATE
+      .mockResolvedValueOnce({ rowCount: 1 }) // INSERT 321
+      .mockResolvedValueOnce({}); // COMMIT
+
+    const resultado = await lancamentoRepo.updateLancamentoComTerceiros(1, 6706, dados, ['123', '321']);
+
+    expect(resultado).toEqual({ atualizados: 1, criados: 1, existentes: 0 });
+    expect(mockClient.query).toHaveBeenCalledWith('BEGIN');
+    expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
+    expect(mockClient.release).toHaveBeenCalled();
+
+    const updateCall = mockClient.query.mock.calls[1];
+    expect(updateCall[0]).toContain('UPDATE Lancamentos');
+    expect(updateCall[0]).toContain('RETURNING DataVencimento::text');
+    expect(updateCall[1][6]).toBe('123'); // NomeTerceiro normalizado
+    expect(updateCall[1][7]).toBe(6706);
+
+    const insertCall = mockClient.query.mock.calls[2];
+    expect(insertCall[0]).toContain('INSERT INTO Lancamentos');
+    expect(insertCall[0]).toContain('WHERE NOT EXISTS');
+    expect(insertCall[1][5]).toBe('PENDENTE'); // conta nova nasce pendente
+    expect(insertCall[1][6]).toBe('2026-12-10'); // vencimento copiado da linha
+    expect(insertCall[1][9]).toBe('321'); // NomeTerceiro da conta nova
+    expect(insertCall[1][10]).toBe(6706); // id excluído do NOT EXISTS
+  });
+
+  test('normaliza Eu/Dodo para null no UPDATE e nos INSERTs', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ vencimento: '2026-12-10' }] })
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({});
+
+    await lancamentoRepo.updateLancamentoComTerceiros(1, 6706, dados, ['Eu', 'Casa']);
+
+    expect(mockClient.query.mock.calls[1][1][6]).toBeNull();
+    expect(mockClient.query.mock.calls[2][1][9]).toBe('Casa');
+  });
+
+  test('UPDATE sem linha devolve zeros, faz ROLLBACK e não insere', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // UPDATE
+      .mockResolvedValueOnce({}); // ROLLBACK
+
+    const resultado = await lancamentoRepo.updateLancamentoComTerceiros(1, 999, dados, ['123', '321']);
+
+    expect(resultado).toEqual({ atualizados: 0, criados: 0, existentes: 0 });
+    expect(mockClient.query).toHaveBeenCalledWith('ROLLBACK');
+    const inserts = mockClient.query.mock.calls.filter((c) => String(c[0]).includes('INSERT INTO Lancamentos'));
+    expect(inserts).toHaveLength(0);
+    expect(mockClient.release).toHaveBeenCalled();
+  });
+
+  test('irmão idêntico (INSERT pulado pelo NOT EXISTS) soma existentes, não criados', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ vencimento: '2026-12-10' }] })
+      .mockResolvedValueOnce({ rowCount: 0 }) // NOT EXISTS barrou o INSERT
+      .mockResolvedValueOnce({});
+
+    const resultado = await lancamentoRepo.updateLancamentoComTerceiros(1, 6706, dados, ['123', '321']);
+
+    expect(resultado).toEqual({ atualizados: 1, criados: 0, existentes: 1 });
+  });
+
+  test('erro no INSERT faz ROLLBACK e libera o client', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ vencimento: '2026-12-10' }] })
+      .mockRejectedValueOnce(new Error('Falha no Insert'))
+      .mockResolvedValueOnce({}); // ROLLBACK
+
+    await expect(
+      lancamentoRepo.updateLancamentoComTerceiros(1, 6706, dados, ['123', '321'])
+    ).rejects.toThrow('Falha no Insert');
 
     expect(mockClient.query).toHaveBeenCalledWith('ROLLBACK');
     expect(mockClient.release).toHaveBeenCalled();

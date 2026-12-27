@@ -1,5 +1,5 @@
 // ==============================================================================
-// ✅ LANÇAMENTOS — Mover mês, dividir conta, exclusões, status toggle
+// ✅ LANÇAMENTOS - Mover mês, dividir conta, exclusões, status toggle
 // ==============================================================================
 
 import { softRefresh, softRefreshSafe, atualizarTotalNaoConferido, getCurrentMonth, getCurrentYear } from './dashboard.js?v=445f12a1';
@@ -42,13 +42,25 @@ export function atualizarBulkCounterNative(input) {
   if (!counter) return;
   const str = input.value || '';
   if (str.includes(',')) {
-    const qtd = str
-      .split(',')
-      .map((n) => n.trim())
-      .filter((n) => n.length > 0).length;
+    // Mesma regra do servidor: Eu/Dodo/vazio contam como conta própria e o dedupe é sem caixa
+    const chaves = new Set(
+      str
+        .split(',')
+        .map((n) => n.trim())
+        .filter((n) => n.length > 0)
+        .map((n) => {
+          const minusculo = n.toLowerCase();
+          return minusculo === 'eu' || minusculo === 'dodo' ? '' : minusculo;
+        })
+    );
+    const qtd = chaves.size;
     if (qtd > 1) {
+      const valorEl = document.getElementById('contaValor');
+      const valorTxt = valorEl && valorEl.value ? valorEl.value.replace(/^\s*R\$\s*/i, '').trim() : '';
       counter.style.display = 'block';
-      counter.textContent = `🚀 ${qtd} contas serão lançadas em lote`;
+      counter.textContent = valorTxt
+        ? `🚀 ${qtd} contas de R$ ${valorTxt} cada serão lançadas em lote`
+        : `🚀 ${qtd} contas serão lançadas em lote`;
     } else {
       counter.style.display = 'none';
     }
@@ -442,8 +454,11 @@ export function confirmarExclusao(id) {
   }
 }
 
+// Guard de envio: fica no escopo do módulo (antes era variável local, zerada a cada
+// chamada, e nunca barrava um segundo envio).
+let _enviandoLancamento = false;
+
 export async function enviarLancamento(e, tipoTransacao) {
-  let isSubmitting = false;
   const currentMonth = getCurrentMonth();
   const currentYear = getCurrentYear();
   const checkBloqueioMesFechado = typeof window.checkBloqueioMesFechado === 'function' ? window.checkBloqueioMesFechado : () => false;
@@ -453,8 +468,8 @@ export async function enviarLancamento(e, tipoTransacao) {
   const ocultarLoading = typeof window.ocultarLoading === 'function' ? window.ocultarLoading : () => {};
 
   e.preventDefault();
-  if (isSubmitting) return;
-  isSubmitting = true;
+  if (_enviandoLancamento) return;
+  _enviandoLancamento = true;
 
   const form = e.target;
   const submitBtn = form.querySelector('button[type="submit"]');
@@ -468,7 +483,7 @@ export async function enviarLancamento(e, tipoTransacao) {
     const id = (tipoTransacao === 'RENDA' ? document.getElementById('rendaId') : document.getElementById('contaId')).value;
 
     if (!id && checkBloqueioMesFechado()) {
-      isSubmitting = false;
+      _enviandoLancamento = false;
       if (submitBtn) {
         submitBtn.disabled = false;
         submitBtn.style.opacity = '1';
@@ -525,34 +540,43 @@ export async function enviarLancamento(e, tipoTransacao) {
       // Limpar cache ANTES do refresh para garantir dados frescos
       softRefreshCache.clear();
 
+      // Mensagem única para os dois ramos: no lote de edição diz quantas contas e o valor
+      let mensagemSucesso = 'Lançamento salvo com sucesso!';
+      if (responseData.criados) {
+        if (id) {
+          const valorTxt = Number(responseData.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+          mensagemSucesso = `Conta atualizada. Agora são ${responseData.total || responseData.criados + 1} contas de R$ ${valorTxt} cada.`;
+        } else {
+          mensagemSucesso = `${responseData.criados} contas lançadas com sucesso!`;
+        }
+      } else if (id && responseData.existentes) {
+        mensagemSucesso = 'Conta atualizada. As contas dos outros terceiros já existiam.';
+      }
+
       // Chamar função específica de refresh após inserção
       if (typeof window.refreshOnInsert === 'function') {
         fecharModais();
         ocultarLoading();
-        mostrarAviso('Sucesso', responseData.criados ? `${responseData.criados} contas lançadas com sucesso!` : 'Lançamento salvo com sucesso!', async () => {
+        mostrarAviso('Sucesso', mensagemSucesso, async () => {
           await window.refreshOnInsert();
         });
       } else {
         // Fallback: comportamento antigo
         fecharModais();
         ocultarLoading();
-        if (responseData.criados) {
-          mostrarAviso('Sucesso', `${responseData.criados} contas lançadas com sucesso!`, async () => {
-            await softRefreshSafe(0, false);
-          });
-        } else {
-          mostrarAviso('Sucesso', 'Lançamento salvo com sucesso!', async () => {
-            await softRefreshSafe(0, false);
-          });
-        }
+        mostrarAviso('Sucesso', mensagemSucesso, async () => {
+          await softRefreshSafe(0, false);
+        });
       }
     } else {
+      const err = await res.json().catch(() => ({}));
+      mostrarAviso('Erro', err.error || 'Não foi possível salvar o lançamento.');
       console.error('%c[EnviarLancamento] ❌ Falha na requisição:', 'color: #ef4444;', res.statusText);
     }
   } catch (err) {
     console.error('%c[EnviarLancamento] ❌ Exceção na submissão:', 'color: #ef4444;', err);
   } finally {
-    isSubmitting = false;
+    _enviandoLancamento = false;
     if (submitBtn) {
       submitBtn.disabled = false;
       submitBtn.style.opacity = '1';

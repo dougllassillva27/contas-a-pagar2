@@ -225,6 +225,11 @@ Fonte: `lancamentosRoutes.js` → `POST /api/lancamentos`
   - Filtra strings vazias.
 - Fallback defensivo: se `nome_terceiro` contém vírgulas → trata como bulk automático.
 
+No `PUT /api/lancamentos/:id` (edição) o mesmo lote vale quando `nome_terceiro` traz vírgula ou
+quando chega `bulk_mode` + `terceiros`: a conta editada fica com o nome atual (se estiver na lista)
+ou com o primeiro nome, e os demais nomes viram lançamentos novos PENDENTE com o mesmo vencimento
+(sem duplicar irmão idêntico; 404 se a conta sumiu; 403 por mês fechado só nesse caminho).
+
 ---
 
 ## 6. Motor de Sincronização Dinâmica

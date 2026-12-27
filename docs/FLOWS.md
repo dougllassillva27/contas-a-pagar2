@@ -144,14 +144,23 @@ Se `nome_terceiro` contém vírgula e resulta em múltiplos nomes:
 - Executa bulk automaticamente
 
 ### PUT /api/lancamentos/:id
-Atualiza lançamento existente.
+Atualiza lançamento existente. Terceiro com vírgula (ou `bulk_mode` + `terceiros`) vira lote.
 
 **Fluxo**:
 1. Classifica lançamento (mesma lógica POST)
-2. Atualiza via `repo.updateLancamento(userId, id, dados)`
-3. Busca lançamento atualizado para extrair mês/ano
-4. Invalida cache dashboard para aquele mês
-5. Retorna `{ success: true }`
+2. Normaliza `nome_terceiro` com `normalizarTerceiro` (Eu/Dodo viram NULL; aplica trim)
+3. Se veio lista (vírgula em `nome_terceiro` ou `bulk_mode` + `terceiros`):
+   - valida teto de 20 nomes e 100 caracteres por nome (400)
+   - busca o lançamento (404 se não existe) e consulta `isMesFechado` pelo mês do vencimento (403)
+   - o nome atual fica na linha editada quando está na lista; senão, o primeiro nome
+   - `repo.updateLancamentoComTerceiros` (transação): atualiza a linha e insere os demais nomes
+     como lançamentos novos, sem duplicar irmão idêntico (`criados`, `existentes`)
+   - invalida cache e dispara a sincronização dinâmica, como o POST bulk
+   - retorna `{ success: true, criados, existentes, total, valor }`
+4. Senão: atualiza via `repo.updateLancamento(userId, id, dados)`
+5. Busca lançamento atualizado para extrair mês/ano
+6. Invalida cache dashboard para aquele mês
+7. Retorna `{ success: true }`
 
 ### DELETE /api/lancamentos/:id
 Deleta lançamento único.
@@ -636,12 +645,14 @@ Alterna status de fechamento de mês.
 
 **Efeitos do Mês Fechado**:
 - Bloqueia criação de lançamentos (`POST /api/lancamentos`)
-- Bloqueia atualização (`PUT /api/lancamentos/:id`)
+- Bloqueia a criação de contas novas pela edição em lote (`PUT /api/lancamentos/:id` com lista no
+  Terceiro); a edição de um lançamento só não consulta mês fechado
 - Bloqueia exclusão (`DELETE /api/lancamentos/:id`, `/lote`, `/mes`, `/pessoa/:nome`)
 - Bloqueia movimentação entre meses (`POST /api/lancamentos/mover-mes`)
 - Bloqueia cópia para mês fechado (`POST /api/lancamentos/copiar`)
 
-**Validação**: Todas rotas acima verificam `repo.isMesFechado(userId, month, year)` antes de executar.
+**Validação**: As rotas acima verificam `repo.isMesFechado(userId, month, year)` antes de executar,
+exceto a edição simples do `PUT /api/lancamentos/:id`, que só verifica no caminho de lote.
 
 ---
 

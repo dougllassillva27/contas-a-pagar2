@@ -487,7 +487,7 @@
 
           <div class="form-group" id="grupoTerceiroSingle">
             <label>Nome do Terceiro (Opcional)</label>
-            <input type="text" name="nome_terceiro" id="contaTerceiro" class="form-input" list="nomesTerceiros" placeholder="Ex: Eu, Morr, Casa (use vírgula para lote)" oninput="atualizarBulkCounterNative(this)" />
+            <input type="text" name="nome_terceiro" id="contaTerceiro" class="form-input" list="nomesTerceiros" placeholder="Ex: Eu, Morr, Casa (vírgula: uma conta para cada, mesmo valor)" oninput="atualizarBulkCounterNative(this)" />
             <datalist id="nomesTerceiros">
               <% if (typeof terceirosDistinct !== 'undefined' && terceirosDistinct.length > 0) { %>
                 <% terceirosDistinct.forEach(nome => { %>

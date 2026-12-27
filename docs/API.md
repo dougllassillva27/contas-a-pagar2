@@ -327,8 +327,18 @@ Atualiza lancamento existente.
     "nome_terceiro": "Joao"
   }
   ```
-- **Response 200:** `{ "success": true }`
-- **Response 400:** Erro de classificacao
+- **Lote na edicao:** se `nome_terceiro` trouxer virgula (`"123, 321"`) ou o payload vier com
+  `"bulk_mode": true` e `"terceiros": ["123", "321"]`, a edicao vira lote igual ao POST: a conta
+  editada fica com o nome atual (quando ele esta na lista) ou com o primeiro nome, e os demais nomes
+  viram contas novas com o mesmo valor, na mesma transacao. Nao duplica irmao identico (mesmo
+  usuario, descricao, valor, tipo, vencimento e dono): nesse caso `criados` vem 0 e `existentes`
+  conta o que ja existia.
+- **Response 200:** `{ "success": true }` no caminho normal; no lote,
+  `{ "success": true, "criados": 1, "existentes": 0, "total": 2, "valor": 500 }`
+- **Response 400:** Erro de classificacao; lote com mais de 20 nomes, nome com mais de 100
+  caracteres ou `bulk_mode` com `terceiros` vazio
+- **Response 403:** Mes fechado (somente no caminho de lote, pelo mes do vencimento da conta)
+- **Response 404:** Conta nao encontrada (somente no caminho de lote)
 
 ### DELETE /api/lancamentos/:id
 

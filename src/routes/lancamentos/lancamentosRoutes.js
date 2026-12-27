@@ -12,6 +12,10 @@ const cache = require('../../helpers/cacheHelpers');
 const { classificarLancamento } = require('./classificacaoHelpers');
 const { isBoolean, isValidIdArray, validateParamId, sanitizeString } = require('../../middlewares/inputValidation');
 
+// Limites do lote de edicao (campo Terceiro com virgula / bulk_mode)
+const LIMITE_TERCEIROS_LOTE = 20;
+const TAMANHO_MAX_NOME_TERCEIRO = 100;
+
 module.exports = function (repo) {
   // --- LISTAGENS ---
   router.get(
@@ -352,36 +356,141 @@ module.exports = function (repo) {
     })
   );
 
+  // Converte o campo Terceiro (ou o payload bulk do POST) em lista para o lote de
+  // edição. Devolve null quando não veio lista (caminho normal do PUT, inalterado).
+  // Dedupe por nome já normalizado (Eu/Dodo/vazio viram null) e sem caixa.
+  function terceirosDaLista(corpo) {
+    const { nome_terceiro, terceiros, bulk_mode } = corpo;
+    let brutos = null;
+    if (bulk_mode || Array.isArray(terceiros)) {
+      brutos = Array.isArray(terceiros) ? terceiros : [];
+    } else if (typeof nome_terceiro === 'string' && nome_terceiro.includes(',')) {
+      brutos = nome_terceiro.split(',');
+    }
+    if (brutos === null) return null;
+
+    const porChave = new Map();
+    for (const bruto of brutos) {
+      if (typeof bruto !== 'string') continue;
+      const limpo = sanitizeString(bruto.trim(), 500);
+      if (!limpo) continue;
+      const nome = repo.normalizarTerceiro(limpo) || null;
+      const chave = nome === null ? '' : nome.toLowerCase();
+      if (!porChave.has(chave)) porChave.set(chave, nome);
+    }
+    return [...porChave.entries()].map(([chave, nome]) => ({ chave, nome }));
+  }
+
   /**
    * Atualização de lançamentos via web.
-   * Reutiliza classificarLancamento() — mesma lógica do POST.
+   * Reutiliza classificarLancamento() - mesma lógica do POST.
+   * Terceiro com vírgula (ou bulk_mode + terceiros) vira lote: a conta editada
+   * fica com o nome atual (ou o primeiro) e os demais nomes viram contas novas.
    */
   router.put(
     '/api/lancamentos/:id',
     validateParamId,
     asyncHandler(async (req, res) => {
       const { descricao, valor, tipo_transacao, sub_tipo, parcelas, nome_terceiro } = req.body;
+      const userId = req.session.user.id;
 
       const classificacao = classificarLancamento({ tipo_transacao, sub_tipo, parcelas });
       if (classificacao.erro) {
         return res.status(400).json({ error: classificacao.erro });
       }
 
-      await repo.updateLancamento(req.session.user.id, req.params.id, {
+      const dados = {
         descricao,
         valor: parseValor(valor),
         tipo: classificacao.dbTipo,
         categoria: classificacao.dbCategoria,
         parcelaAtual: classificacao.pAtual,
         totalParcelas: classificacao.pTotal,
-        nomeTerceiro: nome_terceiro || null,
-      });
+      };
+
+      const lista = terceirosDaLista(req.body);
+
+      if (lista) {
+        if (req.body.bulk_mode && lista.length === 0) {
+          return res.status(400).json({ error: 'Nenhum terceiro válido informado.' });
+        }
+        if (lista.length > LIMITE_TERCEIROS_LOTE) {
+          return res.status(400).json({ error: `Limite de ${LIMITE_TERCEIROS_LOTE} terceiros por lote excedido.` });
+        }
+        if (lista.some((t) => t.nome && t.nome.length > TAMANHO_MAX_NOME_TERCEIRO)) {
+          return res
+            .status(400)
+            .json({ error: `Nome do terceiro muito longo (máximo ${TAMANHO_MAX_NOME_TERCEIRO} caracteres).` });
+        }
+      }
+
+      if (lista && lista.length > 1) {
+        const antes = await repo.getLancamento(userId, req.params.id);
+        if (!antes) {
+          return res.status(404).json({ error: 'Conta não encontrada.' });
+        }
+
+        const dt = new Date(antes.datavencimento);
+        const mes = dt.getMonth() + 1;
+        const ano = dt.getFullYear();
+        if (await repo.isMesFechado(userId, mes, ano)) {
+          return res.status(403).json({
+            error: 'Este mês está fechado. Reabra-o no menu lateral para adicionar ou remover contas.',
+          });
+        }
+
+        // O nome atual da conta fica na linha editada quando aparece na lista.
+        const atual = repo.normalizarTerceiro(antes.nometerceiro) || null;
+        const chaveAtual = atual === null ? '' : atual.toLowerCase();
+        const idxAtual = lista.findIndex((t) => t.chave === chaveAtual);
+        if (idxAtual > 0) {
+          const [itemAtual] = lista.splice(idxAtual, 1);
+          lista.unshift(itemAtual);
+        }
+        const nomes = lista.map((t) => t.nome);
+
+        const resultado = await repo.updateLancamentoComTerceiros(userId, req.params.id, dados, nomes);
+        if (!resultado.atualizados) {
+          return res.status(404).json({ error: 'Conta não encontrada.' });
+        }
+
+        if (typeof repo.invalidateDashboardCache === 'function') {
+          repo.invalidateDashboardCache(userId, mes, ano);
+        }
+
+        // As contas novas seguem as regras de sincronização do usuário, como no POST bulk.
+        setImmediate(async () => {
+          try {
+            const config = typeof repo.getConfiguracoes === 'function'
+              ? await repo.getConfiguracoes(userId)
+              : null;
+            if (config && config.regras_sync && config.regras_sync.length > 0) {
+              await syncService.executarSincronizacaoDinamica(repo, userId, mes, ano, config.regras_sync);
+            }
+          } catch (syncErr) {
+            console.error('[PUT Lote] Erro na sincronização dinâmica:', syncErr.message);
+          }
+        });
+
+        return res.json({
+          success: true,
+          criados: resultado.criados,
+          existentes: resultado.existentes,
+          total: nomes.length,
+          valor: dados.valor,
+        });
+      }
+
+      // Caminho normal (sem lista): mesmo comportamento de antes, com o nome normalizado.
+      const nomeUnico = lista ? (lista[0] ? lista[0].nome : null) : repo.normalizarTerceiro(nome_terceiro) || null;
+
+      await repo.updateLancamento(userId, req.params.id, { ...dados, nomeTerceiro: nomeUnico });
 
       // Invalida cache do dashboard após atualização
-      const item = await repo.getLancamento(req.session.user.id, req.params.id);
+      const item = await repo.getLancamento(userId, req.params.id);
       if (item && typeof repo.invalidateDashboardCache === 'function') {
         const dt = new Date(item.datavencimento);
-        repo.invalidateDashboardCache(req.session.user.id, dt.getMonth() + 1, dt.getFullYear());
+        repo.invalidateDashboardCache(userId, dt.getMonth() + 1, dt.getFullYear());
       }
 
       res.json({ success: true });

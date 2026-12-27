@@ -33,12 +33,14 @@ function getMesRange(month, year) {
 }
 
 function normalizarTerceiro(nome) {
-  const nomeNormalizado = (nome || '').trim().toLowerCase();
+  // Aceita numero/array vindos de JSON sem estourar .trim: vira texto antes de limpar
+  const texto = typeof nome === 'string' ? nome : nome == null ? '' : String(nome);
+  const nomeNormalizado = texto.trim().toLowerCase();
   // Palavras-chave que representam "conta própria"
   if (['eu', 'dodo', ''].includes(nomeNormalizado)) {
     return null;
   }
-  return (nome || '').trim();
+  return texto.trim();
 }
 
 // Exporta para uso em outros módulos
@@ -582,6 +584,90 @@ async function updateLancamento(userId, id, dados) {
       userId,
     ]
   );
+}
+
+// updateLancamentoComTerceiros - edicao que vira lote: a linha editada fica com
+// terceiros[0] e os demais nomes viram lancamentos novos, na mesma transacao.
+// Nao insere irmao identico (mesmo usuario, descricao, valor, tipo, vencimento e
+// dono): reenvio do mesmo salvamento nao duplica. Devolve { atualizados, criados, existentes }.
+async function updateLancamentoComTerceiros(userId, id, dados, terceiros) {
+  const client = await db.getClient();
+  try {
+    await client.query('BEGIN');
+
+    const atualizado = await client.query(
+      `UPDATE Lancamentos
+          SET Descricao = $1, Valor = $2, Tipo = $3, Categoria = $4,
+              ParcelaAtual = $5, TotalParcelas = $6, NomeTerceiro = $7
+        WHERE Id = $8 AND UsuarioId = $9
+        RETURNING DataVencimento::text AS vencimento`,
+      [
+        dados.descricao,
+        dados.valor,
+        dados.tipo,
+        dados.categoria,
+        dados.parcelaAtual || null,
+        dados.totalParcelas || null,
+        normalizarTerceiro(terceiros[0]),
+        id,
+        userId,
+      ]
+    );
+
+    if (atualizado.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return { atualizados: 0, criados: 0, existentes: 0 };
+    }
+
+    const vencimento = atualizado.rows[0].vencimento;
+    let criados = 0;
+    let existentes = 0;
+
+    for (const nome of terceiros.slice(1)) {
+      const inserido = await client.query(
+        `INSERT INTO Lancamentos
+           (UsuarioId, Descricao, Valor, Tipo, Categoria, Status, DataVencimento,
+            ParcelaAtual, TotalParcelas, NomeTerceiro, Ordem)
+         SELECT $1::int, $2::varchar, $3::numeric, $4::varchar, $5::varchar, $6::varchar, $7::date,
+                $8::int, $9::int, $10::varchar,
+                (SELECT COALESCE(MAX(Ordem), 0) + 1 FROM Lancamentos WHERE UsuarioId = $1::int)
+          WHERE NOT EXISTS (
+            SELECT 1 FROM Lancamentos
+             WHERE UsuarioId = $1::int AND Id <> $11::int
+               AND Descricao = $2::varchar AND Valor = $3::numeric AND Tipo = $4::varchar
+               AND DataVencimento = $7::date
+               AND COALESCE(NomeTerceiro, '') = COALESCE($10::varchar, '')
+          )`,
+        [
+          userId,
+          dados.descricao,
+          dados.valor,
+          dados.tipo,
+          dados.categoria,
+          STATUS.PENDENTE,
+          vencimento,
+          dados.parcelaAtual || null,
+          dados.totalParcelas || null,
+          normalizarTerceiro(nome),
+          id,
+        ]
+      );
+      if (inserido.rowCount > 0) criados++;
+      else existentes++;
+    }
+
+    await client.query('COMMIT');
+    return { atualizados: 1, criados, existentes };
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {
+      // conexao morta: o pool descarta na proxima aquisicao
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 async function updateStatus(userId, id, novoStatus) {
@@ -1413,6 +1499,7 @@ module.exports = {
   addLancamentosComId, // ✅ Rateio da compra capturada (N donos, atômico)
   addLancamentosBulk, // ✅ Novo método exportado
   updateLancamento,
+  updateLancamentoComTerceiros, // ✅ Edição em lote (Terceiro com vírgula): atualiza a linha e cria as outras
   updateStatus,
   updateConferido,
   updateConferidoExtrato,
