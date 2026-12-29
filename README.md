@@ -429,25 +429,44 @@ O projeto segue uma arquitetura **modular** com separação clara de responsabil
 ├── android/
 │   └── captura-notificacoes/              # App Android (Kotlin): lê a notificação e avisa com atalho para o site
 ├── docs/
-│   ├── SaaS/
-│   │   └── Inicialização.md               # Guia para novas instâncias Neon + Render
-│   └── history/
-│       └── database/                      # Scripts e SQL de migrações históricas
+│   ├── API.md, ARCHITECTURE.md, BUSINESS_LOGIC.md, DATABASE.md,
+│   │   DEPLOY-VPS-DOCKER.md, DEPLOYMENT.md, FLOWS.md,
+│   │   FRONTEND_MODULES.md, INTEGRATIONS.md, SECURITY.md,
+│   │   RESPONSIVIDADE-DASHBOARD.md, Lajeado.md, SYNC-TAYA.md
+│   ├── features/                        # Designs por feature (pendentes, conciliação, lote)
+│   └── history/database/
+│       └── schema_postgreSQL.sql        # Schema histórico do banco
 ├── public/
 │   ├── css/
 │   │   ├── style.css                      # Design system (dark mode)
 │   │   └── terceiro.css                   # Estilos do Portal de Terceiros
-│   ├── js/app.js                          # JavaScript do dashboard
-│   ├── js/modules/
-│   │   ├── conciliacao.js                 # Modal de conciliação do cartão
-│   │   └── recorrencias.js                # Modal de CRUD das recorrências
+│   ├── js/
+│   │   ├── app.js                         # Entry point ESM (expõe funções no window)
+│   │   ├── ui.js                          # Modais, alertas e interações globais
+│   │   ├── dragdrop.js                    # Ordenação arrastando (linhas e cards)
+│   │   ├── utils.js                       # Utilitários globais do front
+│   │   ├── login.js                       # Lápide (limpa token antigo do localStorage)
+│   │   ├── app.test.js                    # Teste jsdom do entry point
+│   │   └── modules/
+│   │       ├── anotacoes.js               # Bloco de notas (global e mensal)
+│   │       ├── conciliacao.js             # Modal de conciliação do cartão
+│   │       ├── configuracoes.js           # Configurações e wizard de onboarding
+│   │       ├── dashboard.js               # Soft refresh do painel (JSON e HTML completo)
+│   │       ├── entrada.js                 # Modal Pendentes (compras capturadas)
+│   │       ├── lancamentos.js             # CRUD de lançamentos, copiar/deletar mês, dividir
+│   │       ├── recorrencias.js            # Modal de CRUD das recorrências
+│   │       ├── shared.js                  # Helpers ESM (escapeHTML, softRefreshCache)
+│   │       └── terceiros.js               # Painéis e modal de terceiro
 │   ├── icons/                             # Ícones do projeto (PWA/Social)
 │   └── favicon.ico
 ├── src/
 │   ├── app.js                             # Ponto de entrada
 │   ├── constants.js                       # STATUS, TIPO, LIMITES centralizados
 │   ├── config/
-│   │   └── db.js                          # Pool PostgreSQL
+│   │   ├── db.js                          # Pool PostgreSQL
+│   │   ├── db_dump.js                     # Dump alternativo do pool
+│   │   ├── sessionStore.js                # Store de sessão em Postgres
+│   │   └── sslConfig.js                   # TLS conforme sslmode da DATABASE_URL
 │   ├── modules/
 │   │   ├── botTelegram/                   # Bot Telegram (webhook)
 │   │   ├── calcularLuz/                   # App de estimativa de conta de luz
@@ -455,49 +474,92 @@ O projeto segue uma arquitetura **modular** com separação clara de responsabil
 │   │   └── widgetLancamentos/             # Widget desktop Electron (atalho global)
 │   ├── helpers/
 │   │   ├── asyncHandler.js                # Wrapper try/catch para rotas async
+│   │   ├── cacheHelpers.js                # Helpers de cache em memória
 │   │   ├── initDatabase.js                # Criação automática de tabelas
-│   │   └── parseHelpers.js                # parseValor, parcelas, etc.
+│   │   ├── parseHelpers.js                # parseValor, parcelas, etc.
+│   │   ├── passwordPolicy.js              # Política de senha (troca de senha)
+│   │   └── resumoCache.js                 # Cache de 5s do resumo do dashboard
 │   ├── middlewares/
 │   │   ├── auth.js                        # authMiddleware + createApiAuth
-│   │   └── logger.js                      # Request logger estruturado
+│   │   ├── csrf.js                        # Proteção CSRF por sessão
+│   │   ├── deviceAuth.js                  # Token por aparelho (APK de captura)
+│   │   ├── inputValidation.js             # Validação de entrada
+│   │   ├── logger.js                      # Request logger estruturado
+│   │   ├── loginBan.js                    # Banimento após tentativas de login
+│   │   ├── normalizePath.js               # Normalização de caminho da requisição
+│   │   └── rateLimiter.js                 # Limitadores (login, API)
 │   ├── repositories/
 │   │   ├── FinanceiroRepository.js        # Facade (re-exporta todos abaixo)
 │   │   ├── UsuarioRepository.js           # Login, busca de usuários
 │   │   ├── LancamentoRepository.js        # CRUD de lançamentos + portal
 │   │   ├── AnotacaoRepository.js          # Bloco de notas
+│   │   ├── ComprasCapturadasRepository.js # Fila de captura (notificação / Pluggy)
+│   │   ├── ConfiguracaoRepository.js      # Configurações do usuário (cache 5min)
 │   │   ├── FaturaManualRepository.js      # Fatura manual (UPSERT)
 │   │   ├── OrdemCardsRepository.js        # Ordem dos cards do dashboard
 │   │   ├── MesFechadoRepository.js        # Controle de congelamento de meses
-│   │   ├── BackupRepository.js            # Exportação JSON completa
+│   │   ├── TokenRepository.js             # Tokens persistentes por usuário
 │   │   └── RecorrenciaRepository.js       # Recorrências + cache de sincronização Pluggy
 │   ├── services/
 │   │   ├── syncService.js                 # Motor de regras SaaS em background
 │   │   ├── conciliacaoService.js          # Motor de match fatura x lançamentos
-│   │   └── pluggyService.js               # Cliente Pluggy (Open Finance, somente leitura)
+│   │   ├── pluggyService.js               # Cliente Pluggy (Open Finance, somente leitura)
+│   │   ├── notificacaoService.js          # Leitura do texto da notificação de compra
+│   │   ├── pacotesNotificacao.js          # Registro de bancos lidos pela captura
+│   │   ├── comprasCapturadasService.js    # Confirmar/ignorar/restaurar da fila Pendentes
+│   │   └── capturaRecorrenteService.js    # Captura que já é recorrência lançada
 │   ├── routes/
 │   │   ├── publicRoutes.js                # Login / Logout / Portal de Terceiros
+│   │   ├── authRoutes.js                  # Token, troca de senha, logout
+│   │   ├── infraRoutes.js                 # Health interno
+│   │   ├── integrationRoutes.js           # API Android (M2M)
+│   │   ├── notificacaoRoutes.js           # Ingestão de notificação (APK, token por aparelho)
+│   │   ├── apiRoutes.js                   # Montagem das APIs do dashboard
+│   │   ├── comprasCapturadas/
+│   │   │   └── comprasCapturadasRoutes.js # Tela Pendentes (sessão)
 │   │   ├── conciliacao/
 │   │   │   └── conciliacaoRoutes.js       # Conciliação do cartão + CRUD de recorrências
-│   │   ├── integrationRoutes.js           # API Android
-│   │   └── apiRoutes.js                   # Dashboard + CRUD + APIs
+│   │   ├── configuracoes/
+│   │   │   └── configuracoesRoutes.js     # Configurações e regras de sync
+│   │   ├── dashboard/
+│   │   │   ├── dashboardRoutes.js         # Dashboard, resumo JSON e relatório
+│   │   │   └── navigationHelpers.js       # Contexto de navegação mês/ano
+│   │   ├── lancamentos/
+│   │   │   ├── lancamentosRoutes.js       # CRUD de lançamentos e lote por vírgula
+│   │   │   └── classificacaoHelpers.js    # Classificação de lançamentos
+│   │   ├── outros/
+│   │   │   └── outrosRoutes.js            # Rotas auxiliares
+│   │   └── terceiros/
+│   │       ├── terceirosRoutes.js         # Painéis e links de terceiros
+│   │       └── terceirosHelpers.js        # Mapa e ordenação de terceiros
 │   ├── scripts/
 │   │   ├── seedRecorrencias.js            # Carga inicial das recorrências
-│   │   └── backfillRecorrencias.js        # Vínculo retroativo + remoção de duplicatas
+│   │   ├── backfillRecorrencias.js        # Vínculo retroativo + remoção de duplicatas
+│   │   ├── backfillPluggyHistorico.js     # Snapshot histórico de faturas Pluggy
+│   │   ├── classificarRecorrentes.js      # Classifica capturas já lançadas como recorrência
+│   │   ├── criarDispositivo.js            # Cria/revoga token de aparelho do APK
+│   │   ├── expurgarCapturas.js            # Expurgo de capturas fechadas (timer diário)
+│   │   ├── pluggy-setup.js                # Setup/validação do conector Pluggy
+│   │   └── google-apps-script-example.js  # Exemplo de integração via Apps Script
 │   └── views/
 │       ├── index.ejs                      # Dashboard principal
 │       ├── login.ejs                      # Tela de login
-│       ├── signup.ejs                     # Cadastro autônomo de usuários
 │       ├── terceiro.ejs                   # Portal público de terceiros
+│       ├── terceiros-dashboard.ejs        # Painel administrativo de terceiros
 │       ├── relatorio.ejs                  # Extrato para impressão
 │       └── partials/
 │           ├── head.ejs                   # Meta tags, CSS, fonts
 │           ├── header.ejs                 # Barra superior + navegação
+│           ├── sidebar.ejs                # Menu lateral e atalhos
 │           └── modals.ejs                 # Modais + menu de contexto
+├── versionamento/
+│   └── versionador.js                   # Injeta ?v= por hash nos assets no build
 ├── __tests__/
-│   ├── helpers/                           # Testes de parsing
-│   ├── repositories/                      # Testes CRUD (mock do DB)
-│   └── integration/                       # Testes de API (Supertest)
-├── schema_postgreSQL.sql                  # Schema completo do banco
+│   ├── botTelegram/, config/, dataHora/, helpers/, integration/,
+│   │   middlewares/, modules/, repositories/, routes/, services/, ui/
+│   ├── constants.test.js
+│   └── versioning.test.js
+├── Dockerfile
 ├── package.json
 └── README.md
 ```
