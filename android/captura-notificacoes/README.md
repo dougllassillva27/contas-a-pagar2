@@ -1,8 +1,9 @@
 # Captura de compras (app Android)
 
 App pessoal que lê **só** a notificação de compra do banco, grava na fila local e
-publica a pergunta "de quem é esta compra?" com botões. Nada é lançado sem a
-resposta do dono.
+publica um aviso de "compra recebida" com um botão que abre o site. A
+classificação (de quem é a compra) é feita na tela Pendentes do app web; o
+celular não pergunta nem lança nada.
 
 ## O que ele faz e o que ele NÃO faz
 
@@ -14,10 +15,12 @@ resposta do dono.
 - Grava a compra em disco **antes** de qualquer chamada de rede.
 - Sobe para `POST /api/v1/integracao/notificacao` com o token do aparelho.
 - Busca bancos e donos em `GET /api/v1/integracao/notificacao/catalogo`.
-- Mostra a notificação de pergunta depois que o servidor responde, porque é ele
-  que tem o id da compra.
-- Não cria lançamento sozinho, não lê o resto do celular, não guarda texto de
-  outro app.
+- Mostra o aviso `Compra recebida` (valor, estabelecimento, data/hora e cartão final no corpo) depois que
+  o servidor responde, porque é ele que tem o id da compra; o corpo e o botão padrão
+  `Abrir site` abrem `/?entrada=1` no navegador (com sessão válida, cai direto
+  na tela Pendentes).
+- Não cria lançamento sozinho, não pergunta de quem é a compra, não lê o resto do
+  celular, não guarda texto de outro app.
 
 ## Gerar o token do aparelho (uma vez, no servidor)
 

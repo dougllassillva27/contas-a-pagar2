@@ -173,13 +173,13 @@ Originalmente desenvolvido em SQL Server local, foi modernizado para PostgreSQL,
 - **Leitura da notificação**: app Android próprio (`android/captura-notificacoes/`) escuta só os pacotes do banco escolhido na tela de ajustes e manda o texto bruto para `POST /api/v1/integracao/notificacao`
 - **Banco vinculado ao dono**: o registro em `src/services/pacotesNotificacao.js` declara, por banco, os pacotes Android, o filtro, o parser e o `usuarioLogin` dono (Santander = Dodo, Nubank = Vitoria). O aparelho escolhe só o banco; o usuário destino nunca vem do corpo da requisição. O APK descobre os bancos e o dono de cada um por `GET /api/v1/integracao/notificacao/catalogo`
 - **Fila, não lançamento**: a compra entra em `compras_capturadas` como fato bruto. Nada vira lançamento sem a confirmação do dono, porque a maior parte das compras do mês é de terceiros
-- **Pergunta na bandeja**: o app publica a própria notificação com os botões do dono mais usado (Eu, Mãe, Casa, ...) e um campo de resposta. `Mãe mercado` grava dono e descrição entre parênteses; `Davi 3x` grava parcelamento
+- **Aviso na bandeja**: o app publica a notificação `Compra recebida` com o corpo `valor · estabelecimento · data/hora · cartão final` e o botão padrão `Abrir site` (alinhado à esquerda pelo sistema). Tocar no corpo abre o site em `/?entrada=1` (com sessão válida, cai direto na tela Pendentes) e remove o aviso; o botão abre e mantém o aviso. O celular não pergunta mais de quem é a compra nem classifica: a classificação é sempre na web
 - **Data da compra**: o lançamento nasce com a data da compra, nunca com a data do toque. Mês fechado bloqueia com erro explícito em vez de gravar escondido
 - **Deduplicação em três frentes**: chave de origem do aparelho (prefixada com o id do aparelho no servidor), valor + minuto + estabelecimento (o banco republica o mesmo aviso; pacote sem data no texto, como Nubank, usa janela de 2 minutos) e vínculo com lançamento já existente (por horário quando veio de captura, por dia + valor só quando é lançamento manual). Compra repetível no mesmo dia (pedágio, café) continua sendo compra diferente
 - **Token por aparelho**: a tabela `dispositivos` guarda só o hash, revogável por `node src/scripts/criarDispositivo.js --revogar <id>`. O `API_TOKEN` global nunca vai para o APK
 - **Retenção**: `src/scripts/expurgarCapturas.js` apaga capturas fechadas com mais de 30 dias (`docker exec contas-a-pagar node src/scripts/expurgarCapturas.js`), pelo timer diário do host; captura aberta nunca é apagada
 - **Ignorar é reversível**: o `×` pede confirmação (modal do app) e o cabeçalho da tela mostra `ignoradas (N)`, com **Recuperar** em cada linha. `POST /api/compras-capturadas/:id/restaurar` devolve para a fila; só compra `ignorada` volta
-- **Tela Pendentes**: o que não foi classificado no celular aparece no app web (atalho `Alt + E`), com pílulas de dono que **preenchem** o campo `Terceiro` (digitável, para nome novo), seletor de parcelas e faixa de "captura parada há N dias". Quem lança é o botão **Lançar**
+- **Tela Pendentes**: o que está aberto na fila aparece no app web (atalho `Alt + E`), com pílulas de dono que **preenchem** o campo `Terceiro` (digitável, para nome novo), seletor de parcelas e faixa de "captura parada há N dias". Quem lança é o botão **Lançar**
 - **Parcela do mês, não o total**: o seletor `4x` lança o **valor da parcela** (R$ 168,32 em 4x vira R$ 42,08 com `parcela 1/4`), com o selo `4x de R$ 42,08` embaixo do valor cheio que veio da notificação. Vale igual para `Davi 3x` digitado no celular e para o rateio (`Eu,Mãe` divide também a parcela). As parcelas seguintes nascem mês a mês pela cópia mensal
 - **Fecha nos dois sentidos**: compra lançada pelo WhatsApp, bot, widget ou digitação também dá baixa na fila, e o que foi classificado na Pendentes não duplica na conciliação
 
@@ -407,7 +407,7 @@ O projeto segue uma arquitetura **modular** com separação clara de responsabil
 | :--------------- | :------------------ | :-------------------------------------------------------------- |
 | **App**          | `src/app.js`        | Configuração do Express, sessão e montagem dos módulos          |
 | **Módulos**      | `src/modules/`      | Funcionalidades independentes (Bot Telegram, Estimativa de Luz, Widget Desktop) |
-| **App Android**  | `android/`          | App Kotlin que lê a notificação do banco e pergunta de quem é a compra |
+| **App Android**  | `android/`          | App Kotlin que lê a notificação do banco e avisa a compra com atalho para o site |
 | **Rotas**        | `src/routes/`       | Handlers de cada grupo de endpoints                             |
 | **Middlewares**  | `src/middlewares/`  | Autenticação web (sessão), API (token) e logger                 |
 | **Helpers**      | `src/helpers/`      | Parsing, async handler e inicialização do banco                 |
@@ -427,7 +427,7 @@ O projeto segue uma arquitetura **modular** com separação clara de responsabil
 ```txt
 /
 ├── android/
-│   └── captura-notificacoes/              # App Android (Kotlin): lê a notificação e pergunta o dono
+│   └── captura-notificacoes/              # App Android (Kotlin): lê a notificação e avisa com atalho para o site
 ├── docs/
 │   ├── SaaS/
 │   │   └── Inicialização.md               # Guia para novas instâncias Neon + Render

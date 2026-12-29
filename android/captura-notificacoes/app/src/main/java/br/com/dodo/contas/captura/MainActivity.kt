@@ -2,9 +2,12 @@ package br.com.dodo.contas.captura
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -17,13 +20,14 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
+import androidx.core.app.NotificationManagerCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Tela de ajustes. Não tem tela de compras: a classificação acontece na
- * notificação e, no que sobrar, na tela Entrada do app web.
+ * Tela de ajustes. Não tem tela de compras: o aviso do celular só informa a
+ * compra e abre o site; a classificação é na tela Pendentes do app web.
  *
  * Escolha única nesta tela: o BANCO lido. O usuário destino é o dono do banco
  * (registro no servidor), mostrado só como leitura ("As compras vão para: X").
@@ -95,42 +99,20 @@ class MainActivity : Activity() {
         }
 
         findViewById<Button>(R.id.btnPendentes).setOnClickListener {
-            val bancoId = Config.bancoId(this)
-            if (bancoId.isBlank()) {
-                avisar("Escolha o banco e salve primeiro.")
+            val url = Config.urlSite(this)
+            if (url == null) {
+                avisar("Configure o servidor em https primeiro")
                 return@setOnClickListener
             }
-            avisar("Buscando pendentes…")
-            Thread {
-                val pendentes = Api.pendentes(applicationContext, bancoId)
-                var publicadas = 0
-                val destinoNome = pendentes?.destinoNome?.takeIf { it.isNotBlank() }
-                    ?: Config.destinoNome(applicationContext)
-                pendentes?.itens?.forEach { registro ->
-                    if (registro.id != null) {
-                        Pergunta.mostrar(
-                            applicationContext,
-                            registro,
-                            Captura(chave = "", pacote = "", titulo = "", texto = "", ocorrida = 0)
-                        )
-                        publicadas++
-                    }
-                }
-                runOnUiThread {
-                    val sufixo = if (destinoNome.isNotBlank()) " ($destinoNome)" else ""
-                    val texto = when {
-                        pendentes == null -> "Não consegui falar com o servidor"
-                        publicadas == 0 -> "Nada pendente$sufixo"
-                        else -> "$publicadas pergunta(s) publicada(s)$sufixo"
-                    }
-                    avisar(texto)
-                    mostrarEstado()
-                }
-            }.start()
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (erro: ActivityNotFoundException) {
+                avisar("Nenhum navegador encontrado para abrir o site")
+            }
         }
 
         pedirPermissaoNotificacao()
-        Pergunta.criarCanais(this)
+        Aviso.criarCanais(this)
         Uploader.agendarPeriodico(this)
         Uploader.agendar(this, urgente = false)
     }
@@ -231,6 +213,13 @@ class MainActivity : Activity() {
         false
     }
 
+    private fun notificacoesBloqueadas(): Boolean {
+        val gerente = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val canal = gerente.getNotificationChannel(Aviso.CANAL)
+        val canalBloqueado = canal != null && canal.importance == NotificationManager.IMPORTANCE_NONE
+        return !NotificationManagerCompat.from(this).areNotificationsEnabled() || canalBloqueado
+    }
+
     private fun avisar(texto: String) {
         mensagemTeste.text = texto
         mensagemTeste.visibility = View.VISIBLE
@@ -312,8 +301,14 @@ class MainActivity : Activity() {
 
         adicionarLinha("Última captura lida", quando(Config.ler(this, "ultima_captura")))
         adicionarLinha("Último envio aceito", quando(Config.ler(this, "ultimo_envio")))
-        adicionarLinha("Última pergunta na tela", quando(Config.ler(this, "ultima_pergunta")))
+        adicionarLinha("Último aviso na tela", quando(Config.ler(this, "ultimo_aviso")))
         adicionarLinha("Fila local", "${Spool.total(this)} compra(s)")
+        val notificacoes = notificacoesBloqueadas()
+        adicionarLinha(
+            "Notificações do Android",
+            if (notificacoes) "Bloqueado" else "Permitido",
+            if (notificacoes) R.color.warn else R.color.ink_soft
+        )
 
         val tokenRecusado = Config.ler(this, "token_recusado")
         if (tokenRecusado.isNotBlank()) adicionarLinha("Token recusado", quando(tokenRecusado), R.color.danger)

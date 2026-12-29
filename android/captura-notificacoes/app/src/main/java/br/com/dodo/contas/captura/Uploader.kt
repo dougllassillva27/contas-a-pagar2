@@ -61,7 +61,7 @@ class UploadWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
                             evento(Motivos.humanos(registro.motivo))
                         )
                         registro.id == null -> Config.anotar(contexto, "ultimo_duplicado", "já existia no servidor")
-                        registro.criado -> Pergunta.mostrar(contexto, registro, captura)
+                        registro.criado -> Aviso.mostrar(contexto, registro, captura)
                         else -> Config.anotar(contexto, "ultimo_duplicado", "reenvio do aparelho")
                     }
                 }

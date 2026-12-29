@@ -569,9 +569,22 @@ export async function abrirModalEntrada() {
 
 window.abrirModalEntrada = abrirModalEntrada;
 
+// Atalho vindo da notificação do celular: /?entrada=1 abre a fila Pendentes
+// direto. Sem sessão o servidor manda para /login e o parâmetro se perde.
+function abrirPorParametro() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('entrada') !== '1') return;
+    if (!document.getElementById('modalEntrada')) return;
+    history.replaceState(null, '', window.location.pathname);
+    abrirModalEntrada().catch(() => {});
+  } catch (erro) {}
+}
+
 // Badge do menu lateral já no carregamento da página: ele precisa saber que há
 // compra esperando sem abrir o modal.
 document.addEventListener('DOMContentLoaded', () => {
+  abrirPorParametro();
   fetch('/api/compras-capturadas?limite=1', { headers: { accept: 'application/json' } })
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {

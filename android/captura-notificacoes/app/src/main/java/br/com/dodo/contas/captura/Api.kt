@@ -5,7 +5,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,7 +28,6 @@ object Api {
         val estabelecimento: String?,
         val ocorridaEm: String?,
         val cartaoFinal: String?,
-        val donos: List<String>,
         val motivo: String?,
         val destinoNome: String? = null
     )
@@ -47,8 +45,6 @@ object Api {
         object SemCatalogo : ResultadoCatalogo()
         object Falha : ResultadoCatalogo()
     }
-
-    data class Pendentes(val itens: List<Registro>, val destinoNome: String?)
 
     private data class Resposta(val status: Int, val corpo: JSONObject?)
 
@@ -96,10 +92,6 @@ object Api {
 
     private fun parseRegistro(resposta: JSONObject?): Registro? {
         if (resposta == null) return null
-        val donos = resposta.optJSONArray("donos")
-        val listaDonos = buildList {
-            if (donos != null) for (i in 0 until donos.length()) add(donos.optString(i))
-        }
         val destino = resposta.optJSONObject("destino")
         return Registro(
             aceito = resposta.optBoolean("aceito", false),
@@ -109,7 +101,6 @@ object Api {
             estabelecimento = resposta.optString("estabelecimento").takeIf { it.isNotBlank() },
             ocorridaEm = if (resposta.has("ocorrida_em") && !resposta.isNull("ocorrida_em")) resposta.optString("ocorrida_em") else null,
             cartaoFinal = if (resposta.has("cartao_final") && !resposta.isNull("cartao_final")) resposta.optString("cartao_final") else null,
-            donos = listaDonos,
             motivo = if (resposta.has("motivo")) resposta.optString("motivo") else null,
             destinoNome = destino?.optString("nome")?.takeIf { it.isNotBlank() }
         )
@@ -135,23 +126,6 @@ object Api {
             )
             else -> Envio.Falha
         }
-    }
-
-    fun confirmar(c: Context, id: Int, corpo: JSONObject): Boolean {
-        val resposta = requisitar(
-            c,
-            Config.servidor(c),
-            Config.token(c),
-            "/api/v1/integracao/notificacao/$id/confirmar",
-            "POST",
-            corpo
-        ) ?: return false
-        val ok = resposta.status in 200..299 && resposta.corpo?.optBoolean("success", false) == true
-        if (!ok) {
-            val motivo = resposta.corpo?.optString("error")?.takeIf { it.isNotBlank() }
-            Config.anotar(c, "ultimo_erro", "confirmar: HTTP ${resposta.status} ${motivo ?: ""}".trim())
-        }
-        return ok
     }
 
     /** Catálogo (bancos + dono de cada banco + usuário padrão do aparelho). */
@@ -205,45 +179,4 @@ object Api {
             ResultadoCatalogo.SemCatalogo -> "Servidor sem catálogo: atualize o servidor"
             ResultadoCatalogo.Falha -> "Sem conexão com o servidor"
         }
-
-    /**
-     * Compras que já estão na fila do servidor (capturadas antes da correção ou
-     * com a pergunta dispensada). `bancoId` define a fila do dono do banco.
-     */
-    fun pendentes(c: Context, bancoId: String): Pendentes? {
-        val caminho = "/api/v1/integracao/notificacao/pendentes" +
-            if (bancoId.isNotBlank()) "?banco=" + URLEncoder.encode(bancoId, "UTF-8") else ""
-        val resposta = requisitar(c, Config.servidor(c), Config.token(c), caminho, "GET", null) ?: return null
-        if (resposta.status !in 200..299) {
-            Config.anotar(c, "ultimo_erro", "HTTP ${resposta.status} ao listar pendentes")
-            return null
-        }
-        val corpo = resposta.corpo ?: return null
-        val itens = corpo.optJSONArray("itens") ?: JSONArray()
-        val donosJson = corpo.optJSONArray("donos")
-        val donos = buildList {
-            if (donosJson != null) for (i in 0 until donosJson.length()) add(donosJson.optString(i))
-        }
-        val destinoNome = corpo.optJSONObject("destino")?.optString("nome")?.takeIf { it.isNotBlank() }
-        val lista = buildList {
-            for (i in 0 until itens.length()) {
-                val item = itens.optJSONObject(i) ?: continue
-                add(
-                    Registro(
-                        aceito = true,
-                        criado = true,
-                        id = item.optInt("id"),
-                        valor = if (item.isNull("valor")) null else item.optDouble("valor"),
-                        estabelecimento = item.optString("estabelecimento").takeIf { it.isNotBlank() },
-                        ocorridaEm = item.optString("ocorrida_em").takeIf { it.isNotBlank() },
-                        cartaoFinal = item.optString("cartao_final").takeIf { it.isNotBlank() },
-                        donos = donos,
-                        motivo = null,
-                        destinoNome = destinoNome
-                    )
-                )
-            }
-        }
-        return Pendentes(lista, destinoNome)
-    }
 }

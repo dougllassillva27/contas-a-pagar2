@@ -1,6 +1,7 @@
 package br.com.dodo.contas.captura
 
 import android.content.Context
+import android.net.Uri
 
 /**
  * Configuração local do app: endereço do servidor, token do aparelho, banco
@@ -18,7 +19,20 @@ object Config {
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun servidor(c: Context): String =
-        (prefs(c).getString("servidor", PADRAO_SERVIDOR) ?: PADRAO_SERVIDOR).trimEnd('/')
+        (prefs(c).getString("servidor", PADRAO_SERVIDOR) ?: PADRAO_SERVIDOR)
+            .trim().trimEnd('/').ifBlank { PADRAO_SERVIDOR }
+
+    /** URL do site para o atalho do aviso: so https com host; senao null. */
+    fun urlSite(c: Context): String? = try {
+        val uri = Uri.parse("${servidor(c)}/?entrada=1")
+        if (uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+            uri.toString()
+        } else {
+            null
+        }
+    } catch (erro: Exception) {
+        null
+    }
 
     fun token(c: Context): String = (prefs(c).getString("token", "") ?: "").trim()
 

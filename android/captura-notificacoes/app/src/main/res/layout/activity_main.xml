@@ -202,7 +202,7 @@
             android:background="@drawable/bg_btn_outline"
             android:fontFamily="sans-serif-medium"
             android:stateListAnimator="@null"
-            android:text="@string/perguntar_pendentes"
+            android:text="@string/ver_pendentes_site"
             android:textAllCaps="false"
             android:textColor="@color/ink"
             android:textSize="14sp" />
