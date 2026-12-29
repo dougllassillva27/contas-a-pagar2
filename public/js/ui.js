@@ -4,10 +4,12 @@
 
 import { getCurrentMonth, getCurrentYear } from './modules/dashboard.js?v=445f12a1';
 
-// ✅ OBS-20260531-13: Flag para suprimir popstate durante fechamento programático.
+// Flag para suprimir popstate durante fechamento programático.
 // Evita que history.back() assíncrono dispare fecharModais() reentrante que
 // destruiria o modalAviso criado logo após o softRefresh no fluxo de dividir conta.
 let _suppressPopstate = false;
+let _suprimirProximoPopstate = false;
+let _confirmacaoAcaoComSupressao = false;
 let pessoaSelecionadaContexto = null;
 let acaoConfirmadaCallback = null; // Variável de estado para callback de confirmação genérica
 
@@ -26,6 +28,10 @@ function handleModalClose() {
 
 window.addEventListener('popstate', () => {
   if (_suppressPopstate) {
+    return;
+  }
+  if (_suprimirProximoPopstate) {
+    _suprimirProximoPopstate = false;
     return;
   }
   const activeModal = document.querySelector('.modal-overlay.active');
@@ -723,7 +729,44 @@ function abrirConfirmacaoAcao(acao) {
   modal.classList.add('active');
 }
 
+function suprimirProximoPopstate() {
+  _suprimirProximoPopstate = true;
+}
+
+function marcarConfirmacaoAcaoComSupressao(marcar) {
+  _confirmacaoAcaoComSupressao = !!marcar;
+}
+
+function fecharConfirmacaoAcaoComSupressao() {
+  const modal = document.getElementById('modalConfirmacaoAcao');
+  if (!modal || !modal.classList.contains('active')) return false;
+  const tinhaEntrada = !!(history.state && history.state.modal);
+  modal.classList.remove('active');
+  acaoConfirmadaCallback = null;
+  if (tinhaEntrada) {
+    _suprimirProximoPopstate = true;
+    history.back();
+  }
+  document.body.classList.add('no-scroll');
+  return true;
+}
+
 function fecharConfirmacaoAcao() {
+  if (_confirmacaoAcaoComSupressao) {
+    _confirmacaoAcaoComSupressao = false;
+    if (window.isBackNavigation) {
+      // Botão voltar do navegador: a entrada da confirmação já foi consumida pelo gesto.
+      // Só fecha a confirmação e mantém a tela de baixo (Pendentes) aberta, sem novo back.
+      const modal = document.getElementById('modalConfirmacaoAcao');
+      if (modal && modal.classList.contains('active')) {
+        modal.classList.remove('active');
+        acaoConfirmadaCallback = null;
+        document.body.classList.add('no-scroll');
+        return;
+      }
+    }
+    if (fecharConfirmacaoAcaoComSupressao()) return;
+  }
   handleModalClose();
   document.getElementById('modalConfirmacaoAcao').classList.remove('active');
   acaoConfirmadaCallback = null;
@@ -774,6 +817,8 @@ document.addEventListener('click', async (e) => {
 // Handler do botão de confirmação genérico (exclusão em massa)
 if (document.getElementById('btnConfirmarAcao')) {
   document.getElementById('btnConfirmarAcao').addEventListener('click', async () => {
+    const modal = document.getElementById('modalConfirmacaoAcao');
+    if (!modal || !modal.classList.contains('active')) return;
     if (typeof acaoConfirmadaCallback === 'function') {
       try {
         await acaoConfirmadaCallback();
@@ -1382,6 +1427,9 @@ globalThis.wizardPrevStep = wizardPrevStep;
 globalThis.toggleAllConferido = toggleAllConferido;
 globalThis.fecharModais = fecharModais;
 globalThis.fecharConfirmacaoAcao = fecharConfirmacaoAcao;
+globalThis.suprimirProximoPopstate = suprimirProximoPopstate;
+globalThis.marcarConfirmacaoAcaoComSupressao = marcarConfirmacaoAcaoComSupressao;
+globalThis.fecharConfirmacaoAcaoComSupressao = fecharConfirmacaoAcaoComSupressao;
 globalThis.fecharConfirmacao = fecharConfirmacao;
 globalThis.toggleRendas = toggleRendas;
 globalThis.togglePrivacidadeGlobal = togglePrivacidadeGlobal;

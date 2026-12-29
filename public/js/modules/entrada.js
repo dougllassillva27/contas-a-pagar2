@@ -11,10 +11,18 @@
 // jogaria a lista para o topo a cada confirmação.
 // ==============================================================================
 
-import { escapeHTML } from './shared.js?v=198e2b84';
+import { escapeHTML, softRefreshCache } from './shared.js?v=198e2b84';
 
 // Modo da tela: fila de pendentes (padrão), ignoradas ou já lançadas como recorrência.
 let modo = 'pendentes';
+
+// Sessão da fila: resumo guardado do último carregar() e flag de "lançou nesta sessão".
+// O flag liga no início do POST confirmar e só é consumido no fechamento do modal, para o
+// painel atrás ser atualizado uma única vez, com o HTML completo, ao sair da Pendentes.
+let ultimoResumo = null;
+let lancouNestaSessao = false;
+let avisoVinculoAtual = null;
+let confirmacoesEmVoo = 0;
 
 const brl = (n) =>
   'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -246,6 +254,8 @@ function atualizarBotoes(resumo) {
 function render(dados) {
   const corpo = document.getElementById('entradaCorpo');
   if (!corpo) return;
+  if (dados && dados.resumo) ultimoResumo = dados.resumo;
+  limparAvisoVinculo();
   const itens = dados.itens || [];
   corpo.innerHTML = itens.length
     ? itens
@@ -360,6 +370,7 @@ function lerValorDigitado(texto) {
 }
 
 async function confirmarLinha(div, corpo) {
+  if (div.classList.contains('entrada-processando')) return;
   const id = div.dataset.id;
 
   // Quem lança é o botão: o dono vem do campo, que a pílula apenas preenche.
@@ -396,17 +407,22 @@ async function confirmarLinha(div, corpo) {
   if (Number.isInteger(parcelas) && parcelas > 1) corpo.parcelas = parcelas;
 
   div.classList.add('entrada-processando');
+  lancouNestaSessao = true;
+  confirmacoesEmVoo += 1;
+  let sucesso = false;
   try {
     const resultado = await postar(id, 'confirmar', corpo);
+    sucesso = true;
     div.remove();
     if (resultado.vinculado) {
       const aviso = document.createElement('div');
       aviso.className = 'entrada-vazio';
       aviso.textContent = 'Esse lançamento já existia. Vinculei em vez de duplicar.';
       document.getElementById('entradaCorpo')?.prepend(aviso);
-      setTimeout(() => aviso.remove(), 4000);
+      avisoVinculoAtual = aviso;
     }
     renumerar();
+    if (!modalEntradaAberta()) dispararRefreshDoPainel();
   } catch (err) {
     div.classList.remove('entrada-processando');
     div.querySelector('.entrada-compl')?.classList.add('entrada-invalido');
@@ -415,17 +431,26 @@ async function confirmarLinha(div, corpo) {
       alvo.className = 'entrada-saude entrada-saude-alerta';
       alvo.textContent = err.message;
     }
+  } finally {
+    confirmacoesEmVoo = Math.max(0, confirmacoesEmVoo - 1);
+    if (sucesso && !modalEntradaAberta()) dispararRefreshDoPainel();
   }
 }
 
 async function ignorarLinha(div) {
+  if (div.classList.contains('entrada-processando')) return;
   div.classList.add('entrada-processando');
   try {
     await postar(div.dataset.id, 'ignorar', {});
     div.remove();
-    renumerar();
+    renumerar({ ignorou: true });
   } catch (err) {
     div.classList.remove('entrada-processando');
+    const alvo = document.getElementById('entradaSaude');
+    if (alvo) {
+      alvo.className = 'entrada-saude entrada-saude-alerta';
+      alvo.textContent = err.message;
+    }
   }
 }
 
@@ -448,6 +473,8 @@ async function recuperarLinha(div) {
 // fila. Usa o mesmo modal de confirmação do resto do app.
 function pedirIgnorar(div) {
   const executar = () => {
+    // A flag de supressão foi ligada antes de abrir a confirmação: fecharConfirmacaoAcao
+    // roteia para o fechamento com supressão e consome a flag (não fica presa para a próxima).
     if (typeof window.fecharConfirmacaoAcao === 'function') window.fecharConfirmacaoAcao();
     ignorarLinha(div);
   };
@@ -458,6 +485,9 @@ function pedirIgnorar(div) {
   }
   const nome = div.querySelector('.entrada-desc')?.textContent?.trim() || 'Esta compra';
   const valor = div.querySelector('.entrada-valor')?.textContent?.trim() || '';
+  if (typeof window.marcarConfirmacaoAcaoComSupressao === 'function') {
+    window.marcarConfirmacaoAcaoComSupressao(true);
+  }
   abrir({
     titulo: 'Ignorar compra',
     texto: `${nome}${valor ? ` · ${valor}` : ''} sai da fila e não vira lançamento.`,
@@ -469,12 +499,92 @@ function pedirIgnorar(div) {
 }
 
 // Corrige contador e saúde sem recarregar a lista inteira.
-function renumerar() {
+function renumerar(opcoes = {}) {
   const restantes = document.querySelectorAll('#entradaCorpo .entrada-linha').length;
   atualizarBadge(restantes);
+  if (ultimoResumo) {
+    const ajustado = {
+      ...ultimoResumo,
+      pendentes: modo === 'pendentes' ? restantes : ultimoResumo.pendentes,
+      porStatus: {
+        ...(ultimoResumo.porStatus || {}),
+        ignorada: Number(ultimoResumo.porStatus?.ignorada || 0) + (opcoes.ignorou ? 1 : 0),
+      },
+    };
+    if (modo === 'pendentes') saude(ajustado);
+    atualizarBotoes(ajustado);
+    ultimoResumo = ajustado;
+    return;
+  }
   const alvo = document.getElementById('entradaSaude');
   if (alvo && restantes === 0) alvo.textContent = 'Nada para classificar';
   else if (alvo) alvo.textContent = `${restantes} para classificar`;
+}
+
+function limparAvisoVinculo() {
+  if (avisoVinculoAtual) {
+    avisoVinculoAtual.remove();
+    avisoVinculoAtual = null;
+  }
+}
+
+function modalEntradaAberta() {
+  return !!document.getElementById('modalEntrada')?.classList.contains('active');
+}
+
+function mostrarAvisoPainelNaoAtualizou() {
+  const mostrar = typeof window.mostrarAviso === 'function' ? window.mostrarAviso : null;
+  if (mostrar) {
+    mostrar('Painel não atualizou', 'O lançamento foi salvo, mas o painel não foi atualizado. Reabra a Pendentes ou recarregue a página.');
+    return;
+  }
+  const corpo = document.getElementById('entradaCorpo');
+  if (corpo) {
+    const aviso = document.createElement('div');
+    aviso.className = 'entrada-vazio';
+    aviso.textContent = 'Painel não atualizou - reabra a Pendentes ou recarregue a página.';
+    corpo.prepend(aviso);
+    avisoVinculoAtual = aviso;
+  }
+}
+
+async function dispararRefreshDoPainel() {
+  if (!lancouNestaSessao) return;
+  if (modalEntradaAberta()) return;
+  if (confirmacoesEmVoo > 0) return;
+  lancouNestaSessao = false;
+  limparAvisoVinculo();
+  if (typeof softRefreshCache !== 'undefined' && softRefreshCache) {
+    try { softRefreshCache.clear(); } catch (e) {}
+  }
+  const refrescar = typeof window.softRefresh === 'function' ? window.softRefresh : null;
+  if (!refrescar) {
+    mostrarAvisoPainelNaoAtualizou();
+    return;
+  }
+  try {
+    const resultado = await refrescar(undefined, false, { forcarHtml: true });
+    if (resultado && resultado.ok === false && !resultado.cancelado) {
+      mostrarAvisoPainelNaoAtualizou();
+    }
+  } catch (err) {
+    mostrarAvisoPainelNaoAtualizou();
+  }
+}
+
+function ligarObserverFechamento() {
+  const modal = document.getElementById('modalEntrada');
+  if (!modal || modal.dataset.observerLigado) return;
+  modal.dataset.observerLigado = '1';
+  const observer = new MutationObserver((mutacoes) => {
+    for (const mutacao of mutacoes) {
+      if (mutacao.attributeName === 'class' && !modal.classList.contains('active')) {
+        dispararRefreshDoPainel();
+        break;
+      }
+    }
+  });
+  observer.observe(modal, { attributes: true, attributeFilter: ['class'] });
 }
 
 function ligarEventos() {
@@ -497,6 +607,7 @@ function ligarEventos() {
   }
 
   corpo.addEventListener('click', (evento) => {
+    limparAvisoVinculo();
     const div = evento.target.closest('.entrada-linha');
     if (!div) return;
 
@@ -564,6 +675,7 @@ export async function abrirModalEntrada() {
   modal.classList.add('active');
   modo = 'pendentes';
   ligarEventos();
+  ligarObserverFechamento();
   await carregar();
 }
 

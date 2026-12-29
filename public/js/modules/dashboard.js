@@ -92,7 +92,8 @@ function applyCachedHTML(cached) {
   }
 }
 
-export async function softRefresh(delayOverride, useCache = true) {
+export async function softRefresh(delayOverride, useCache = true, opcoes = {}) {
+  const forcarHtml = !!(opcoes && opcoes.forcarHtml);
   // ✅ SoftRefresh via API JSON parcial — ~200ms vs ~1800ms do fetch HTML
   const params = new URLSearchParams(window.location.search);
   const month = params.get('month') || new Date().getMonth() + 1;
@@ -100,6 +101,8 @@ export async function softRefresh(delayOverride, useCache = true) {
 
   const startTime = Date.now();
   try {
+    if (forcarHtml) throw new Error('Refresh HTML forçado (caminho JSON pulado)');
+
     const url = `/api/dashboard/resumo?month=${month}&year=${year}`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}: Fallback para fetch HTML`);
@@ -110,7 +113,7 @@ export async function softRefresh(delayOverride, useCache = true) {
     // Atualiza dashboard via funções específicas (mais rápido que parse DOM)
     updateDashboardFromJSON(json.data);
 
-    return;
+    return { ok: true, via: 'json' };
   } catch (err) {
     console.warn(`[SoftRefresh] ⚠️ Fallback para fetch HTML: ${err.message}`);
   }
@@ -207,26 +210,29 @@ export async function softRefresh(delayOverride, useCache = true) {
     }
 
     // Cache removido — feature incompleta
+    return { ok: true, via: 'html' };
   } catch (err) {
     clearTimeout(timeoutId);
     if (err.name === 'AbortError') {
-      return; // Não loga erro nem faz nada — foi cancelado intencionalmente
+      return { ok: false, via: 'html', cancelado: true }; // Cancelado intencionalmente (não é falha)
     }
     console.error('%c[SoftRefresh] ❌ Falha no Soft Refresh:', 'color: #ef4444; font-weight: bold;', err);
     localStorage.setItem('last_soft_refresh_error', err.stack || err.toString());
 
     // NÃO recarrega a página — se soft refresh falhar, reload causaria loop infinito
     console.warn('[SoftRefresh] Mantendo página sem reload após erro.');
+    return { ok: false, via: 'html', erro: err.message || String(err) };
   }
 }
 
-export async function softRefreshSafe(delayOverride, useCache = true) {
+export async function softRefreshSafe(delayOverride, useCache = true, opcoes) {
   const delayMs = delayOverride !== undefined ? delayOverride : 800;
   await new Promise(r => setTimeout(r, delayMs));
   try {
-    await softRefresh(undefined, useCache);
+    return await softRefresh(undefined, useCache, opcoes);
   } catch (err) {
     console.error('[SoftRefreshSafe] Falha:', err);
+    return { ok: false, erro: err.message || String(err) };
   }
 }
 
